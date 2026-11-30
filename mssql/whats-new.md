@@ -5,7 +5,82 @@ nav_order: 1
 
 # Release notes
 
-**Topics:** 1.3 General availability - 24.1.1.0.0 / 13.5.1.0.0 (2026-10-23) · 1.2 Open Beta - 24.1.9.13.0 / 13.5.9.13.0 (2026-09-25) · 1.1 Open Beta - 24.1.9.12.0 / 13.5.9.12.0 (2026-08-31)
+**Topics:** 1.4 GA Update 1 - 24.1.2.0.0 / 13.5.2.0.0 (2026-12-01) · 1.3 General availability - 24.1.1.0.0 / 13.5.1.0.0 (2026-10-23) · 1.2 Open Beta - 24.1.9.13.0 / 13.5.9.13.0 (2026-09-25) · 1.1 Open Beta - 24.1.9.12.0 / 13.5.9.12.0 (2026-08-31)
+
+## 1.4 GA Update 1 - 24.1.2.0.0 / 13.5.2.0.0 (2026-12-01) {#update-1}
+
+The first update to the generally available plug-in, `ip.em.xmss` with target type `ip_mssql_database`: build `24.1.2.0.0` for Enterprise Manager 24ai and build `13.5.2.0.0` for Enterprise Manager 13.5, built from the same commit.
+
+It upgrades in place from `24.1.1.0.0` / `13.5.1.0.0`: import the new archive and deploy it to the management server and then to every agent, as in [Upgrading](install-and-upgrade.md#upgrading). Targets, credentials, metric history, incidents and every threshold you tuned carry forward; nothing is re-entered. The agent step is not optional: an agent left on the previous build answers the new Monitoring Readiness page with "The readiness probe did not answer" and keeps the old Log4j copy a scanner would flag. There is still no in-place path from the Open Beta (`ip.em.xmsb`); a site still on a beta build installs this release fresh, as [Moving from the Open Beta](install-and-upgrade.md#from-beta) describes. The notes below compare the update with the general availability release.
+
+#### What the release contains
+
+Everything in the [general availability release](#ga), plus the additions below. The counts to compare: **79 metric groups** (78 at general availability), **15 console pages** (14), **21 default thresholds** (20) plus the availability condition, 14 compliance rules and 11 job types.
+
+#### New since 24.1.1.0.0 / 13.5.1.0.0
+
+- **A [Monitoring Readiness](monitoring-pages.md#monitoring-readiness) page.** One page per target that answers whether the target is set up so that every part of the plug-in can work. It checks live, under the monitoring credentials: the connection and login, the SQL Server version, encryption, least privilege, the server and database grants, the two `msdb` reads, the error log read, the SQL Server Agent service, the deadlock capture session, Query Store per database, the agent's locale and cache directory, and each metric group's last collection status. One row per check with what it needs, what is set now and a status word, and where a statement fixes it, that statement with a Copy button. The plug-in applies nothing itself. Behind it is one new metric group, Monitoring Readiness, that runs only when the page asks.
+- **A default Critical alert when the SQL Server Agent service is not running.** Agent Status had no threshold at general availability and sat under Other Collected Items, where none could be set; it now ships a Critical on any state other than Running and appears in Metric and Collection Settings like any other default. An instance that installs the Agent disabled, SQL Server Express or SQL Server on Linux, raises it on the first collection after the upgrade; see [The SQL Server Agent alert](alerts-and-thresholds.md#agent-alert) before you deploy.
+- **A Database selector on the [Indexes](monitoring-pages.md#indexes) page** that scopes every region on it: the tiles, the size chart, the activity trend, the details table, Missing Indexes and the Unused and Rebuild lists, with the text filter working inside the chosen database. The default is all databases; system databases follow the Include system databases box.
+- **"On this page" anchors.** On every page with three or more regions the left navigation lists the page's regions under the page tree, and an anchor scrolls its region into view.
+- **The console's controls are one size smaller.** Buttons, selects, dialog forms and the Timespan inputs now follow the Integration Plumbers console standard's scale; no page changes what it shows.
+- **The Overview page's middle row is restacked on a wide window.** AlwaysOn Availability Groups and Processor Utilization sit in a column beside Databases, so the row has no blank space under its short cards and the Databases table is wider. The AlwaysOn table's Group column no longer truncates.
+- **79 metric groups**, up from 78.
+
+#### Fixed since 24.1.1.0.0 / 13.5.1.0.0
+
+- **Query History and File I/O no longer overflow their regions at a 1600 pixel browser width.** Numeric headings may wrap where a table is short of room; values stay on one line.
+- **AG Failover Readiness: the DR Readiness table no longer shortens its Database and Secondary Replica names** with an ellipsis at 1280 or 1440 pixels, and it shows a scroll bar whenever it is wider than its region, so a column off the right edge is visibly reachable. Chrome, Edge and Safari draw that bar; Firefox keeps its own, which appears on scrolling.
+- **File I/O: the per-file File Type and Physical Name columns are left-aligned text**, not right-aligned as numbers.
+
+#### Security
+
+- **The collection JAR bundles Apache Log4j 2.26.1 in place of 2.24.3.** CVE-2026-49844 (the Log4j API writes malformed JSON from a map message holding a non-finite number) affects 2.13.1 through 2.25.4 and 2.26.0; the general availability builds shipped 2.24.3. The plug-in uses neither map messages nor a JSON log layout, so nothing it logged was affected and nothing it logs changes; the move is for vulnerability scanners that read the version out of the JAR. The JAR runs on the agent, so a deploy that stops at the management server leaves the old copy where the scanner found it.
+
+#### Known limitations and boundaries
+
+Every open defect you could meet, and every boundary that is by design. The defects are logged and scheduled.
+
+Defects:
+
+- **A backup job can report Succeeded after a late failure.** If a backup or restore fails partway through, after the operation has started, the job can return without raising an error and report Succeeded while leaving an incomplete file. Failures before the operation starts, such as a missing database or a permission refusal, report correctly. Confirm backup files exist and are the expected size rather than relying on job status alone.
+- **Volume free space collapses on Linux.** On Linux targets the Volume Free Space region shows a single row with blank volume and label cells and the smallest free space, so the volume low-space alert fires without naming the volume. Database and file-level space reporting is unaffected.
+- **Long chart windows can under-report.** On the Week and Month chart windows a period containing a missed collection can render a lower value than occurred, or drop a series for that period. The 24 Hours window is unaffected.
+- **Some wide tables clip their rightmost columns** at narrower browser widths, without a horizontal scroller. The data is collected correctly and is visible on the All Metrics page.
+- **The Overview page's Top Sessions by CPU table is not sorted by CPU.** It shows ten sessions drawn from the top 500, not the ten highest; treat it as an unordered sample. The Current Queries and Query History tables rank in the query and are not affected. Anything reading the stored query groups through EM CLI, the REST API or the MCP Server must sort the rows it gets back.
+- **The backup compliance rule passes a database that has no backup at all.** The "Database Backup Is Stale" rule flags a database whose most recent backup is more than seven days old, but one that has never been backed up is not flagged. Such a database does raise a metric alert saying it has no backup history; trust the alert.
+- **Query Plan Statistics shortens two column headings on a narrow window.** Below roughly 1400 pixels of browser width the Statements and Executions headings on that one table show an ellipsis. The values are unaffected.
+- **Top Queries by Cumulative Memory Grant is slightly wider than its region.** On the Current Queries page at a browser width of about 1570 pixels that table runs about 70 pixels past its region, so the page scrolls sideways a little to reach its last column.
+- **AG Failover Readiness is slightly wider than a 1280 pixel window.** At that width the page runs about 12 pixels past the window, so it scrolls sideways a little, and its Replication over the Chosen Range table runs about 27 pixels past its region with the Collections column on the edge. Values are unaffected; at 1440 pixels and wider the page fits.
+- **An error dialog can appear on the Overview page of a target whose SQL Server is unreachable.** About a second after the page loads, Enterprise Manager's own console framework shows "Unexpected Error - Error during operation: BatchService.submitBatchRequest". Dismiss it; the page's regions carry on and nothing is lost. It is raised by the framework, not the plug-in, and does not appear once the instance is reachable.
+- **Non-ASCII text shows as question marks when the agent runs without a UTF-8 locale.** Every non-ASCII character in collected text - database, login and host names, SQL text, file paths - arrives as `?`; numbers and ASCII text are unaffected. The UTF-8 locale is a prerequisite; restart the agent from a shell where it is set.
+
+By design:
+
+- **The SQL Server Agent alert fires on an Agent that is installed but disabled.** SQL Server Express and SQL Server on Linux both install the Agent disabled, and the service reports Stopped, which the plug-in cannot tell from an Agent that should be running. Every such instance raises a Critical on the first collection after the upgrade; blank the threshold, or move the value to Warning, per target or by monitoring template. Only an instance with no Agent service at all never evaluates. See [The SQL Server Agent alert](alerts-and-thresholds.md#agent-alert).
+- **Monitoring Readiness checks live and stores nothing.** Each visit runs the probe under the monitoring credentials; there is no history, no alert and no schedule, and a target whose agent is still on the previous build answers "The readiness probe did not answer" until that agent is redeployed.
+- **Two metric families return less detail on SQL Server 2016 and 2017**, because the view that classifies a latched page by type arrived in 2019. TempDB contention collects, but its allocation-page and metadata-page waiter counts read zero and the advice cell is blank. Cluster nodes collects node names, but status, status description and current owner are blank. Read a zero or a blank in either as "not classifiable on this version", not as "nothing to report".
+- **CPU utilization is not reported on SQL Server 2017, 2019 and 2022 on Linux.** The operating system's idle counter returns nothing usable there, so CPU Utilization, System Idle and Other Process Utilization are blank rather than zero, the CPU threshold does not fire, and the CPU tile and chart show SQL Server's own process CPU instead. CPU Counters Available is 0 on those instances and 1 where the idle reading is real; it also reads 0 for a host that is genuinely 100% busy, because the two cannot be told apart at the source. Read the flag before treating a zero as a measurement; some API clients render a blank number as 0.
+- **Windows-only surfaces are empty on Linux.** Registry settings, Windows services and cluster detail report empty rows on a Linux-hosted instance rather than erroring, as do the availability-group and failover-cluster groups on a standalone instance.
+- **Two Performance page charts do not offer a Real Time window.** Those values are measured over the collection interval, and a real-time poll would change what the scheduled collection records.
+- **Per-interval values are blank when there is nothing to measure against**: the first collection after a deploy, a target add or an instance restart, and a counter reset. The query, wait, file I/O and performance-counter families are all per-interval, so a query the plug-in has not seen before contributes nothing to a range on its first appearance, and a query that started and finished inside one 15-minute interval and was never seen again can be missing from a range that covers it.
+- **Query Store plan statistics start from the deploy.** The first collection records the server's current time and stores only intervals that close after it, not the history Query Store already holds; most 15-minute collections are empty by design, because Query Store closes an interval every 60 minutes by default. A lost cache file on the agent costs the intervals that closed while it was missing. The groups read only databases where Query Store is on, which before SQL Server 2022 is a choice per database.
+- **A new target looks sparse on its first day.** Instance configuration and per-database space collect every 24 hours; the Overview page takes a one-off live reading of the two slowest so they appear at once, with a note saying the data is a live read. Everything else fills in as its schedule comes round. See [What a blank region means](monitoring-pages.md#blank).
+- **The default thresholds are starting points.** Review all 21 against your own service levels before relying on them, in particular the File I/O latency defaults, which a site on fast storage may want lower. See [Changing a threshold](alerts-and-thresholds.md#changing).
+- **Windows Integrated Authentication is supported on a Windows agent but not exercised in our lab**, which has no instance configured for it. SQL authentication is exercised on both agent platforms.
+- **Large instances are unmeasured.** The largest instance in our lab holds a normal developer database count; collection overhead at a hundred or more databases on one instance has not been characterised.
+- **Enterprise Manager 13.5 is certified for deployment, not across SQL Server versions.** The 13.5 build imports, deploys to the management server and to an agent, collects and renders its console pages on a live 13.5 OMS against SQL Server 2022; the 24ai build is exercised across SQL Server 2016 through 2025. Enterprise Manager refuses a plug-in built with a newer toolkit than its own, so a 13.5 management server needs the `13.5.2.0.0` build.
+- **The upgrade path verified is from the general availability builds**, `24.1.1.0.0` and `13.5.1.0.0`, to this release: a tuned threshold on an existing target survives the deploy and the new Agent alert is active afterwards, on both Enterprise Manager lines. There is no in-place upgrade from the Open Beta, by design.
+- **The Enterprise Manager MCP Server needs 24ai Release Update 12 or later.** [AI clients and the MCP Server](mcp-server.md) says what an assistant sees, how to connect one and where the boundary is.
+
+#### Upgrade notes
+
+The routine import and deploy, management server then every agent, is the whole upgrade; [Upgrading](install-and-upgrade.md#upgrading) has the steps. No existing threshold moves and no stored number changes meaning. Two things to know before the deploy:
+
+- **The target type's metadata version moves from 3.9 to 4.1 and activates on the deploy**, for targets already bound to the type as well as new ones. It adds the Monitoring Readiness metric group, which is never collected on a schedule, and the Agent Status threshold.
+- **The new SQL Server Agent alert fires on every instance whose Agent is installed but disabled**, until its threshold is blanked or lowered. If you run SQL Server Express or SQL Server on Linux without the Agent, decide how you want those targets to behave before the deploy; [The SQL Server Agent alert](alerts-and-thresholds.md#agent-alert) has the options.
+
+A browser that cached the previous console may need a reload after the management server deploy.
 
 ## 1.3 General availability - 24.1.1.0.0 / 13.5.1.0.0 (2026-10-23) {#ga}
 
@@ -195,6 +270,6 @@ Moving between beta drops and moving from beta to the general release are differ
 
 - [Open Beta ended](beta-pre-release.md) - the beta has ended; how to move to the general release
 - [Install and upgrade](install-and-upgrade.md#which-build) - which artifact matches your Enterprise Manager release
-- [Monitoring pages](monitoring-pages.md) - what each of the 14 console pages shows
-- [Alerts and thresholds](alerts-and-thresholds.md) - the 20 default thresholds and how to tune them
+- [Monitoring pages](monitoring-pages.md) - what each of the 15 console pages shows
+- [Alerts and thresholds](alerts-and-thresholds.md) - the 21 default thresholds and how to tune them
 - [Troubleshooting](troubleshooting.md) - when something does not behave as described here

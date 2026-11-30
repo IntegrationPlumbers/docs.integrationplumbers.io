@@ -9,7 +9,7 @@ nav_order: 11
 
 This page is generated from the plug-in's own target metadata, for the exact build you deploy, rather than written by hand - so it cannot drift from what the plug-in actually collects. Where another page and this one disagree on a column name, a unit or a threshold, this page is authoritative.
 
-It covers all 78 metric groups and 703 columns on the `ip_mssql_database` target type, each with its collection schedule, its columns, their display labels and units, and the default thresholds that ship.
+It covers all 79 metric groups and 713 columns on the `ip_mssql_database` target type, each with its collection schedule, its columns, their display labels and units, and the default thresholds that ship.
 
 ## How to read a metric group
 
@@ -20,7 +20,7 @@ Every entry has the same shape. The heading gives the group's display name, its 
 | **Column** | The column's internal name, in the form EM CLI and threshold commands take. A `(key)` marker means the column is part of the group's key, so the group returns one row per distinct key value - per database, per index, per wait type - rather than a single row. A group with no key column returns exactly one row per collection. |
 | **Label** | The display name shown in the console. |
 | **Unit** | The unit Enterprise Manager labels the value with, for example `KB`, `SECOND`, `PERCENTAGE` or `BOOLEAN`. `NA` means the value carries no unit - a count, a state or a string. |
-| **Warning** / **Critical** | The default threshold that ships for the column, with its operator. **A blank cell means no default threshold**, which is the normal case: 20 curated thresholds ship, listed on [Alerts and thresholds](alerts-and-thresholds.md). A blank cell is not an omission and it does not stop you setting your own. |
+| **Warning** / **Critical** | The default threshold that ships for the column, with its operator. **A blank cell means no default threshold**, which is the normal case: 21 curated thresholds ship, listed on [Alerts and thresholds](alerts-and-thresholds.md). A blank cell is not an omission and it does not stop you setting your own. |
 
 Groups marked **configuration snapshot** in their heading behave differently. They collect into Enterprise Manager's configuration history rather than into the metric tables, which is what makes an instance's settings comparable over time and against other instances under **Enterprise -> Configuration**, and what the [compliance rules](compliance-rules.md) evaluate. They carry no thresholds and raise no alerts.
 
@@ -1016,7 +1016,7 @@ SQL Server Agent service state - the running status, start mode, last startup ti
 | `service_name` (key) | Service Name | NA |  |  |
 | `process_id` | Process ID | NA |  |  |
 | `service_path` | Service Path | NA |  |  |
-| `agent_status` | Agent Status (Running | Stopped | Paused | ...) | NA |  |  |
+| `agent_status` | Agent Status (Running | Stopped | Paused | ...) | NA |  | != Running |
 | `agent_start_mode` | Start Mode | NA |  |  |
 | `last_startup_time` | Last Startup Time | NA |  |  |
 | `service_account` | Service Account | NA |  |  |
@@ -1041,7 +1041,7 @@ Why each metric group of this target is empty or failing, one row per group, so 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
 | `MetricGroup` (key) | Metric Group This Row Describes | NA |  |  |
-| `Status` | Status (OK | NOT_CONFIGURED | NOT_COLLECTED_YET | NO_DATA | ...) | NA | MATCH NotDefined | MATCH COLLECTION_ERROR |
+| `Status` | Status (OK | NOT_CONFIGURED | NOT_COLLECTED_YET | NO_DATA | ...) | NA |  | MATCH COLLECTION_ERROR |
 | `Reason` | Reason for the Status (plain text; error if COLLECTION_ERROR) | NA |  |  |
 | `LastAttempt` | Last Collection Attempt (retired, always blank) | NA |  |  |
 | `RowsReturned` | Rows Returned by the Last Collection Attempt (count) | NA |  |  |
@@ -1276,3 +1276,20 @@ Plan regression from Query Store - for each query that ran under more than one p
 | `is_forced_plan` | Current Plan Forced (0/1: 1 = plan is forced) | BOOLEAN |  |  |
 | `query_hash` | Query Hash (same format as Top Queries) | NA |  |  |
 | `query_text` | Query Text (first 500 characters) | NA |  |  |
+
+### Monitoring Readiness (`ReadinessDetail`) - run on demand (REALTIME_ONLY, never collected)
+
+The Monitoring Readiness page's live probe (user guide 8.7): one row per check, keyed by section, item and database_name, with what it needs, what is set now, a status from the closed set ok | warn | fail | unknown and, in detail, the reason in words followed by the exact statement that fixes it after the marker Fix:. REALTIME_ONLY and never collected: it runs under the monitoring credentials when the page opens or Check again is pressed, nothing is stored, no threshold, no alert, and it leaves no collector status of its own. mandatory 0 marks a check whose shortfall caps at warn on the page; fixable is always 0, because the plug-in applies no setting itself. Sections: connection, grants, features, agent, collection.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `section` (key) | Section (connection | grants | features | agent | collection) | NA |  |  |
+| `item` (key) | Check Item (identifier, unique within its section) | NA |  |  |
+| `database_name` (key) | Database Name (blank unless the check is per database) | NA |  |  |
+| `label` | Check Label (the name the page shows) | NA |  |  |
+| `mandatory` | Mandatory Check (0/1; a 0 shortfall shows as warn) | BOOLEAN |  |  |
+| `required` | Required Value or State | NA |  |  |
+| `current` | Current Value or State | NA |  |  |
+| `status` | Status (ok | warn | fail | unknown) | NA |  |  |
+| `fixable` | Fixable by the Plug-in (0/1; always 0, the fix is in Detail) | BOOLEAN |  |  |
+| `detail` | Detail (reason in words, then the fix statement after ' Fix: ') | NA |  |  |

@@ -17,8 +17,8 @@ The plug-in ships as two builds from the same source:
 
 | Your Enterprise Manager | Build | Numbered |
 | :--- | :--- | :--- |
-| 24ai (24.1) | `24.1.1.0.0_ip.em.xmss_2000_0.opar` | `24.1.1.0.0` |
-| 13.5 | `13.5.1.0.0_ip.em.xmss_2000_0.opar` | `13.5.1.0.0` |
+| 24ai (24.1) | `24.1.2.0.0_ip.em.xmss_2000_0.opar` | `24.1.2.0.0` |
+| 13.5 | `13.5.2.0.0_ip.em.xmss_2000_0.opar` | `13.5.2.0.0` |
 
 They are the same code with the same features. The difference is the Enterprise Manager toolkit each was built with, and that is what Enterprise Manager checks on import — not the version number. Importing the 24ai build on a 13.5 management server is refused outright, with a message about an incompatible version created for a higher release.
 
@@ -55,11 +55,27 @@ Once the agent deploy finishes you can add targets — see [Targets and properti
 
 ## Upgrading {#upgrading}
 
-Import the newer archive and deploy it the same way. Existing targets, their credentials and any thresholds you have tuned are preserved.
+A general release upgrades in place. Import the newer archive and deploy it the same way as a first install, over the version that is running; do not undeploy first. Existing targets, their credentials, metric history, incidents and any thresholds you have tuned are preserved.
 
-This is the first general release, so there is no earlier general release to upgrade from yet, and the upgrade path has not been exercised. It applies once a later general release exists. An Open Beta build is not an earlier release of this plug-in; see [Moving from the Open Beta](#from-beta).
+1. **Import the new archive**, as in step 1 of [Installing](#installing).
+2. **Deploy to the management server.** Enterprise Manager upgrades the deployed plug-in to the imported version.
+3. **Deploy to every agent** that monitors SQL Server. This step is not optional: the collection JAR runs on the agent, and an agent left on the previous build keeps collecting with the old one.
 
-Two things worth knowing:
+Check the result with `emcli get_plugin_deployment_status -plugin=<plug-in id>`, and that your targets are still Up.
+
+An Open Beta build is not an earlier release of this plug-in and does not upgrade in place; see [Moving from the Open Beta](#from-beta).
+
+### From 24.1.1.0.0 / 13.5.1.0.0 to GA Update 1 {#to-update-1}
+
+The path from the general availability builds to `24.1.2.0.0` / `13.5.2.0.0` is exercised on both Enterprise Manager lines: a threshold tuned on an existing target survives the deploy. Three things to know:
+
+- **The target type's metadata version moves from 3.9 to 4.1.** It activates when the plug-in is deployed and reaches targets that already exist; there is nothing to run. No existing threshold moves and no stored number changes meaning.
+- **One new default alert arrives with it.** A Critical is raised when the SQL Server Agent service is not running, and it fires on an Agent that is installed but disabled, which is how SQL Server Express and SQL Server on Linux install it. See [The SQL Server Agent alert](alerts-and-thresholds.md#agent-alert) for how to blank or lower it on those targets.
+- **Until an agent is upgraded**, the new [Monitoring Readiness](monitoring-pages.md#monitoring-readiness) page on its targets answers "The readiness probe did not answer", and the agent keeps the previous bundled Log4j version.
+
+A browser that cached the previous console may need a reload after the management server deploy. [What's new](whats-new.md#update-1) has the full list of changes.
+
+Two things worth knowing about any upgrade:
 
 - **Enterprise Manager will not import a version it already has.** Re-importing the same version number is refused with a message that the entity already exists. If you are given a rebuilt archive at the same number, ask for one with the version incremented rather than trying to force it.
 - **A newly deployed version does not re-collect history.** Existing collected data stays; new metrics introduced by the upgrade begin collecting on their own schedules.
@@ -70,7 +86,7 @@ Two things worth knowing:
 
 1. Install the general release as in [Installing](#installing) above. The two plug-ins can be deployed to the same Enterprise Manager at the same time without colliding.
 2. Add your instances as new `ip_mssql_database` targets - see [Targets and properties](targets-and-properties.md) - with the licence key issued for `ip.em.xmss`. Beta keys stop working on 2026-10-31.
-3. Re-enter any threshold you tuned on a beta target. Check the value still means what it meant: several metrics changed meaning between beta drops, and the general release ships 20 default thresholds where the first beta had 14 ([Alerts and thresholds](alerts-and-thresholds.md#thresholds)).
+3. Re-enter any threshold you tuned on a beta target. Check the value still means what it meant: several metrics changed meaning between beta drops, and the general release ships 21 default thresholds where the first beta had 14 ([Alerts and thresholds](alerts-and-thresholds.md#thresholds)).
 4. Once the new targets are Up and collecting, undeploy the beta:
 
    ```
@@ -102,7 +118,7 @@ The only SQL Server-side writes this plug-in ever performs are the ones you expl
 ## Related
 
 - [Prerequisites](prerequisites.md#enterprise-manager) - supported Enterprise Manager and agent versions
-- [What's new](whats-new.md#ga) - what this release adds, and its boundaries
+- [What's new](whats-new.md#update-1) - what this release adds, and its boundaries
 - [Targets and properties](targets-and-properties.md) - the next step after deploying
 - [Troubleshooting](troubleshooting.md#import-deploy) - import and deploy failures
 - [Getting started](getting-started.md) - the whole path, of which this is one step

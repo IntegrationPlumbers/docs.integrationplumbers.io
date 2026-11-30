@@ -26,7 +26,7 @@ You need a working Enterprise Manager environment — management server and repo
 
 The agent does **not** have to run on the SQL Server host. Remote monitoring from a Linux agent to a SQL Server on Windows is a supported and common arrangement, and it is how much of this plug-in was certified. Local agents work equally well.
 
-Enterprise Manager will only accept a plug-in built for its own release, so use the build that matches: the `24.1.1.0.0` artifact for 24ai, the `13.5.1.0.0` artifact for 13.5. See [Install and upgrade](install-and-upgrade.md).
+Enterprise Manager will only accept a plug-in built for its own release, so use the build that matches: the `24.1.2.0.0` artifact for 24ai, the `13.5.2.0.0` artifact for 13.5. See [Install and upgrade](install-and-upgrade.md).
 
 ## The agent's locale {#agent-locale}
 
