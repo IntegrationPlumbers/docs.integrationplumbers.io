@@ -11,11 +11,11 @@ The plug-in ships curated WARNING and CRITICAL thresholds. They are enabled the 
 > - A target that is collecting. Thresholds are live from the moment the target exists, but they cannot fire on a metric that has never collected.
 > - Enterprise Manager access to Metric and Collection Settings, to change any of them.
 
-**In this page:** What ships enabled · The thresholds · Four alerts worth understanding before they fire · Changing a threshold · Applying settings across many targets · Why some thresholds have only a critical value
+**In this page:** What ships enabled · The thresholds · Five alerts worth understanding before they fire · Changing a threshold · Applying settings across many targets · Why some thresholds have only a critical value
 
 ## What ships enabled {#what-ships}
 
-Twenty thresholds ship with the plug-in, plus the availability condition that drives the target's Up and Down state, spread across space, performance, I/O, backup, high availability, patching, Query Store, licensing and collection health. They are defaults, not recommendations for your estate: they are set where a value is unambiguously worth waking someone for, and they are deliberately conservative so a new target does not flood you on day one.
+Twenty-one thresholds ship with the plug-in, plus the availability condition that drives the target's Up and Down state, spread across space, performance, I/O, backup, the SQL Server Agent, high availability, patching, Query Store, licensing and collection health. They are defaults, not recommendations for your estate: they are set where a value is unambiguously worth waking someone for, and they are deliberately conservative so a new target does not flood you on day one.
 
 The plug-in does **not** ship an Enterprise Manager Monitoring Template. A template is a separate artifact that an administrator applies across many targets at once, usually with different values for production, test and development. If you want that, you build it from these defaults — see [Applying settings across many targets](#across-targets) below.
 
@@ -36,6 +36,7 @@ The plug-in does **not** ship an Enterprise Manager Monitoring Template. A templ
 | Backup age | LastDatabaseBackup `hours_since_last_backup` | 48 | 168 | No backup within the hours |
 | Never backed up | LastDatabaseBackup `hours_unbacked` | 48 | 168 | A database older than the hours has no backup on record at all |
 | Transaction log | TransactionLog `log_space_used_pct` | 75 | 90 | Log space used exceeds the percentage |
+| SQL Server Agent | AgentStatus `agent_status` | — | not `Running` | The Agent service reports any state other than Running |
 | Licence | License `days_remaining` | 30 | 7 | Fewer days remain on the licence |
 | Collection health | CollectorStatus `Status` | — | `COLLECTION_ERROR` | A metric group's collection has failed on two checks in a row |
 | Deadlocks | DeadlockRate `deadlocks_last_hour` | 5 | 20 | Deadlocks in the trailing hour exceed the count |
@@ -49,7 +50,7 @@ The `License` row watches `days_remaining`, but the metric also carries a `Statu
 
 For metrics measured as a snapshot rather than a rate, use Enterprise Manager's per-threshold **number of occurrences** setting to require a condition to persist before it raises an incident. A single sample of high blocking is often noise; the same value across three consecutive collections is not. The two file latency thresholds and the collection-health one ship with two occurrences already.
 
-## Four alerts worth understanding before they fire {#understanding}
+## Five alerts worth understanding before they fire {#understanding}
 
 ### Database headroom, not free space {#headroom}
 
@@ -67,6 +68,14 @@ For each query that ran under more than one plan, the alert compares its current
 
 The security update alert counts from the oldest security release the instance lacks, and the message names that release and its date beside the latest one to install. For a build older than every release in the shipped reference table the count starts at the table's first release, so it is a minimum and the column says "or earlier". A build the table does not know is not judged at all: `days_behind` stays blank, and a `version_judged` column reads 0 so that an API client rendering a blank as 0 does not read it as patched.
 
+### The SQL Server Agent alert fires on a disabled Agent {#agent-alert}
+
+New in GA Update 1. The alert is a Critical on the Agent service's state: it fires when the service reports anything other than Running (Stopped, Paused or a pending state) and clears when it reports Running again. The message names the service and the state it is in. There is no Warning level.
+
+**An Agent that is installed but disabled on purpose reports Stopped, and raises the alert too.** SQL Server Express and SQL Server on Linux both install the Agent disabled, so every such instance raises a Critical on the first collection after the upgrade, or after the target is created. The plug-in cannot tell intent from state. For those targets, in Metric and Collection Settings, either blank the Critical value to switch the alert off, or move `Running` from the Critical field to the Warning field to be warned rather than paged; do it per target, or across many with a monitoring template ([Applying settings across many targets](#across-targets)). Only an instance with no Agent service at all never evaluates.
+
+Before this update the Agent Status metric shipped without a threshold and was listed under Other Collected Items, where none can be set; it is now on the Metrics tab with the rest. The [Monitoring Readiness](monitoring-pages.md#monitoring-readiness) page shows the same state as an Attention row, with the statement that starts the Agent.
+
 ## Changing a threshold {#changing}
 
 From the target's menu, choose **Monitoring** then **Metric and Collection Settings**. Every threshold above appears there with its shipped value, and any change applies to that target only.
@@ -77,7 +86,7 @@ When a threshold is crossed, the incident appears in Enterprise Manager and on t
 
 Collection intervals are set in the same place. They range from one minute for instance availability to 24 hours for server configuration and per-database space, so a metric you have just changed may not reflect it until its next collection.
 
-Review all twenty against your own service levels before relying on them. The file latency defaults in particular are set for ordinary storage; a site on fast storage that expects to sit under 10 ms may want them lower.
+Review all twenty-one against your own service levels before relying on them. The file latency defaults in particular are set for ordinary storage; a site on fast storage that expects to sit under 10 ms may want them lower.
 
 ## Applying settings across many targets {#across-targets}
 
@@ -91,7 +100,7 @@ This keeps the plug-in's defaults as a sane starting point while letting you hol
 
 ## Why some thresholds have only a critical value {#critical-only}
 
-Three of them, instance availability, the AG replica link and collection health, have a critical value and no warning. That is deliberate: they are binary conditions. An instance is up or down; a replica link is healthy or broken; a collection either ran or failed. There is no middle state worth a lower severity, and inventing one would only produce an alert nobody can act on differently.
+Four of them, instance availability, the AG replica link, the SQL Server Agent and collection health, have a critical value and no warning. That is deliberate: they are binary conditions. An instance is up or down; a replica link is healthy or broken; the Agent is running or it is not; a collection either ran or failed. There is no middle state worth a lower severity, and inventing one would only produce an alert nobody can act on differently.
 
 The AG replica link threshold is also deliberately *not* placed on the readiness column. A healthy asynchronous-commit disaster-recovery secondary sits permanently in a synchronising state, so alerting on readiness would raise a standing critical on a perfectly correct topology. Replication lag is covered instead by the redo queue, send queue and recovery-point thresholds above, which measure how far behind the replica actually is.
 

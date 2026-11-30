@@ -39,6 +39,8 @@ Ordered by how often each one actually happens.
 
 ## A metric group is empty or its collection is failing {#collector-status}
 
+Open the target's [Monitoring Readiness](monitoring-pages.md#monitoring-readiness) page first. It checks live what each part of the plug-in needs, the grants, the Agent service, the deadlock session, Query Store and the agent's locale, lists every group whose last collection ended in error, and gives the statement that fixes each shortfall. The rest of this section is the same information read from the stored metric, which is also what an alert and an API client see.
+
 An empty metric group looks the same on the All Metrics page, and to an AI client reading through the MCP Server, whether the feature is not set up, the group has not run yet, there was nothing to report, or the collection is failing. The **Collector Status** metric tells them apart: one row per metric group of the target, refreshed every 5 minutes even while the target is Down, with a status word from a closed set, the reason in plain text, the rows the last run returned and when it ran. Find it under the target's **All Metrics**.
 
 | Status | Means | What to do |

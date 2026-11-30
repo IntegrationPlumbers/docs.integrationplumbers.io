@@ -5,16 +5,16 @@ nav_order: 10
 
 # Monitoring pages
 
-The plug-in adds fourteen console pages to every SQL Server Database target. They are not a dashboard you glance at; each one answers a specific question, and knowing which page answers which question is most of the value. This page describes all fourteen: what each one is for, what it shows, and the things about it that are not obvious from looking at it.
+The plug-in adds fifteen console pages to every SQL Server Database target. They are not a dashboard you glance at; each one answers a specific question, and knowing which page answers which question is most of the value. This page describes all fifteen: what each one is for, what it shows, and the things about it that are not obvious from looking at it.
 
 > **Prerequisites for this page**
 > - A SQL Server Database target that has reached **Up**. See [Targets and properties](targets-and-properties.md#new-target).
 > - Monitoring credentials that resolve, or every page here is empty. See [Credentials](credentials.md).
 > - Nothing else. There is no extension to install and no per-page setup.
 
-**Where to find it:** open a SQL Server Database target. The fourteen pages are the left-hand tree on the target's home page, and they are also in the target menu under the target name. The tree is grouped - Storage and Workload - and stays in place as the page scrolls, so on the longer pages you can move between pages without scrolling back to the top.
+**Where to find it:** open a SQL Server Database target. The fifteen pages are the left-hand tree on the target's home page, and they are also in the target menu under the target name. The tree is grouped - Storage and Workload - and stays in place as the page scrolls, so on the longer pages you can move between pages without scrolling back to the top. On a page with three or more regions the tree also lists that page's regions under **On this page**; choosing one scrolls its region into view.
 
-**In this page:** Overview · Databases · Performance · Counters · Current Queries · Query History · Blocking · Waits · File I/O · Deadlocks · Indexes · Capacity · AG Failover Readiness · License Info · Pages that take a time range · What a blank region means · Collection intervals
+**In this page:** Overview · Databases · Performance · Counters · Current Queries · Query History · Blocking · Waits · File I/O · Deadlocks · Indexes · Capacity · AG Failover Readiness · Monitoring Readiness · License Info · Pages that take a time range · What a blank region means · Collection intervals
 
 Five pages take a start and end time you choose: Query History, Blocking, Waits, File I/O and the lower half of AG Failover Readiness. They share one Timespan panel and the same rules about timezones and retention, described once under [Pages that take a time range](#timespan) rather than five times.
 
@@ -34,10 +34,12 @@ Ten regions, reading top to bottom:
 | Monitoring and License | Licence status, licensed instance count, days remaining, expiry |
 | Databases | Size, used, free and headroom per database |
 | AlwaysOn Availability Groups | One row per group, with primary replica and health |
-| Associated Services | The Windows services behind the instance and their state; empty on a Linux host |
 | Processor Utilization | SQL process, system idle and other process CPU, over real time, 24 hours, a week or a month |
+| Associated Services | The Windows services behind the instance and their state; empty on a Linux host |
 | Top Sessions by CPU | Ten sessions with login, host, program and database |
 | Incidents and Problems | Every open incident on the target, newest first |
+
+On a wide browser window (1920 pixels, for example), AlwaysOn Availability Groups and Processor Utilization sit in a column beside Databases; on a narrower one, as in the image above, every region takes the full width.
 
 Four things worth knowing:
 
@@ -204,7 +206,9 @@ Victim Database is the name the database had at the time of the deadlock, read f
 
 Where index space goes, how one index is used, and which indexes need attention. Seven regions: **Index Findings** (counts of missing indexes, unused indexes and indexes that need a rebuild), **Index Size**, **Index Activity** for the selected index, **Index Details** (size and fragmentation per index, summed over partitions, beside its reads and updates), **Missing Indexes**, **Unused Indexes** and **Indexes That Need a Rebuild**, plus a **Create Index** action.
 
-![The Indexes page, showing index fragmentation and index usage for a monitored instance](images/indexes-page.png)
+![The Indexes page, showing the Database selector above the findings tiles, index size, index details and the missing, unused and rebuild lists](images/indexes-page.png)
+
+A **Database** selector at the top of the page scopes every region on it at once: the three findings tiles, the size chart, the activity trend, the details table, Missing Indexes and the Unused and Rebuild lists. It opens on all databases; pick one to narrow the whole page to it. The text filter on Index Details then works inside the chosen database, and system databases appear in the selector only while **Include system databases** is ticked.
 
 Every region but Missing Indexes reads the last stored collection, so opening the page does not re-run the fragmentation scan against the instance. The caption at the top says when that collection ran.
 
@@ -236,6 +240,30 @@ Under it, one Timespan panel governs two regions that read the stored collection
 - **HADR Wait Types in the Chosen Range (instance-wide):** every HADR, redo-thread and parallel-redo wait type with wait time in the range, summed from the same per-interval deltas the Waits page uses, with its share of the HADR family's total. The Waits page's benign exclusion is not applied here, because two of the types worth watching on a busy secondary are on it. Waits are instance-wide, so this region is populated on a secondary replica too: it is the secondary's own redo and flow-control waits, which is where to look when a secondary falls behind.
 
 The critical threshold sits on the replica link rather than on the readiness verdict, which is a deliberate design decision with a real consequence for what alerts you. [High availability](high-availability.md#failover-readiness) explains why. The readiness group collects every 15 minutes by default and, like waits, can be set to 5 minutes per target.
+
+## Monitoring Readiness {#monitoring-readiness}
+
+The page answers one question: is this target set up so that every part of the plug-in can work? It is the first page to open on a new target, and the first to open when a region somewhere else is unexpectedly empty.
+
+![The Monitoring Readiness page, showing the Connection, Monitoring login grants and Monitored features panels, with a status for each check and the fix statement for a stopped SQL Server Agent](images/monitoring-readiness-page.png)
+
+It runs its checks live, under the target's monitoring credentials, each time the page opens and each time you choose **Check again**. Nothing is stored in the repository and nothing is scheduled. There is one panel per area, each with a badge showing its worst result, and one row per check: what the check needs, what is set now, a status word (OK, Attention, Not functional or Unknown) and, where a statement fixes it, that statement as code with a **Copy** button. The plug-in applies no setting itself. Every fix is yours to run, and the page tells you exactly what.
+
+| Panel | What it checks |
+| :--- | :--- |
+| Connection | The monitoring connection and the login it made, the SQL Server version, the plug-in licence as of the last hourly check, whether the agent's connection is encrypted, and whether the login is least-privilege rather than `sysadmin` |
+| Monitoring login grants | The three server grants (`VIEW SERVER STATE`, `VIEW ANY DEFINITION`, `VIEW ANY DATABASE`) as the login's effective permission; how many online user databases the login can reach and read Query Store in; the two `msdb` reads behind the backup and job groups; and whether `xp_readerrorlog` runs, which the Error Log group needs. See [Credentials](credentials.md#grants) |
+| Monitored features | The SQL Server Agent service; the `system_health` Extended Events session the deadlock groups read, which must be running with an event file target; and Query Store per user database, where read-write is what the Query Store groups and the Query History views need |
+| Management Agent | The agent's locale, which should be UTF-8 or every non-ASCII character in collected text arrives as `?` ([Prerequisites](prerequisites.md#agent-locale)), and whether its cache directory is writable, which the per-interval groups need to keep a baseline between collections |
+| Collection status | How each metric group's last scheduled collection ended, from the agent's own record, the same data as Collector Status. Groups collecting normally fold under one line; a group in error is listed with its reason |
+
+**The status words say what is actually at risk.** Only a check that stops collection outright is mandatory: the connection, the three server grants and the Response group. One of those failing makes its panel **Not functional**, and the line above the panels names it and says collection has stopped. Every other check, the locale, the licence, the `msdb` and error log reads, the Agent service, Query Store, any other group's collection error, stops at **Attention**: the line above the panels then says monitoring is running and names what narrows the collected data. A feature you chose not to use, no Agent on SQL Server Express or Query Store off on a database you do not care about, therefore never reads as a failure.
+
+**When the connection itself fails**, the Connection panel says why and every other row that needs SQL Server reads **Unknown** until it is fixed.
+
+**The page needs the agent on GA Update 1.** A target whose agent is still on the previous build answers "The readiness probe did not answer" until that agent is upgraded; see [Install and upgrade](install-and-upgrade.md#to-update-1).
+
+**There is no history and no alert.** The page reports the state at the moment you look. What does alert is the data behind two of its rows: a stopped Agent raises [the SQL Server Agent alert](alerts-and-thresholds.md#agent-alert), and a metric group whose collection keeps failing raises the collection-health alert described under [Troubleshooting](troubleshooting.md#collector-status).
 
 ## License Info {#license-info}
 
