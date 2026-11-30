@@ -5,11 +5,11 @@ nav_order: 6
 
 # Overview page and pages tour
 
-This chapter describes each page of the three target types: what it shows, how to read it, and the metric groups behind it.
+This chapter describes each page of the plug-in's target types: what it shows, how to read it, and the metric groups behind it.
 
 **Where to find it:** open a target from All Targets; its Overview page opens, and every other page is in the navigation tree on the left or on the target-type menu.
 
-**Topics:** 5.1 MySQL Database pages · 5.2 MySQL InnoDB Cluster pages · 5.3 MySQL InnoDB ClusterSet pages
+**Topics:** 5.1 MySQL Database pages · 5.2 MySQL InnoDB Cluster pages · 5.3 MySQL InnoDB ClusterSet pages · 5.4 MySQL Router pages
 ## 5.1 MySQL Database pages
 A MySQL Database target has twenty-two pages. The Overview page is the default; every other page is one click away in the navigation tree down the left of each page. The tree has Overview, then the groups Performance, SQL, Sessions and Waits, and Storage (File I/O, Per Table Statistics, Tables and Indexes), then Backup, Configuration, Monitoring Readiness and License Info. The same pages are also listed on the **MySQL Database** target menu, which mirrors the tree. Enterprise Manager lists the Overview page itself as **Home**, so the plug-in does not repeat it. On a page with three or more regions, the navigation ends with an **On this page** list that jumps to each region.
 
@@ -23,7 +23,7 @@ Where the console computes a rate from one of the server's cumulative counters, 
 
 The grid pages (Sessions, InnoDB Row Lock Waits, Schema Table Metadata Lock Waits, Memory Usage, Per User Statistics, Per Table Statistics and File I/O) read the server live, not from stored history. A line above each grid says so: Real time, refreshed every 60 seconds. When a grid has no rows, the page says why in a sentence, and a grid that fits on one page has no page controls. If a read fails, the grid is replaced by a line saying that collection is unavailable.
 
-Where a grid shows SQL text, click the statement to read it in full, then choose **Copy to Clipboard**. If the browser does not allow copying, the text is selected and the dialog names the key to press. Query Analyzer keeps its own behavior: a click there selects the row, ready for **Use Selected Query**. The Backup, Query Analyzer and ClusterSet pages read the same way for their grids and say Real time on the line above each one, with the refresh interval the page really uses (60 seconds, or 300 seconds for the ClusterSet clusters grid).
+Where a grid shows SQL text, click the statement to read it in full, then choose **Copy to Clipboard**. If the browser does not allow copying, the text is selected and the dialog names the key to press. Query Analyzer keeps its own behavior: a click there selects the row, ready for **Use Selected Query**, and a double click on the statement opens the same dialog. Every Query cell also carries the whole statement as its tooltip. The Backup, Query Analyzer and ClusterSet pages read the same way for their grids and say Real time on the line above each one, with the refresh interval the page really uses (60 seconds, or 300 seconds for the ClusterSet clusters grid).
 
 On the other pages in this chapter, a region built from the most recent collection says when it was collected, for example "Collected 05:13 (7h 52m ago)", with the time zone of your browser named once. If nothing has been collected yet, or the read failed, the same line says that instead. A table or chart that covers a period says which period. A table with no rows gives the reason in a sentence rather than the console's own "No data to display".
 
@@ -166,13 +166,13 @@ Ranks the server's statement digests three ways and lets you take a plan for any
 
 | Name | Description |
 |---|---|
-| Query Analyzer | The statement digests, with a **Sort by** selector that switches the grid between **Latency**, **Exec Count** and **First Seen**, and a **Show the plug-in's own monitoring statements** checkbox. Each row shows the normalized statement, schema, execution count, total, average, maximum and lock latency, rows examined and sent, and whether a full scan was used. A line above the grid says it is real time, refreshed every 60 seconds. |
-| Explain Plan | A schema field, a query field and the **Use Selected Query** and **Explain** buttons, above the returned plan: ID, select type, table, partitions, access type, possible keys, key, key length, ref, rows, filtered and extra. Until a plan comes back the region says so. |
+| Query Analyzer | The statement digests, with a **Sort by** selector that switches the grid between **Latency**, **Exec Count** and **First Seen**, and a **Show the plug-in's own monitoring statements** checkbox. Each row shows the normalized statement, schema, execution count, total, average, maximum and lock latency, rows examined and sent, and whether a full scan was used; the First Seen grid also shows when each digest was first seen. Each grid opens in the order its source ranks by (total latency, executions or first seen, highest or newest first), and a column header click sorts it. A line above the grid says it is real time, refreshed every 60 seconds. A grid wider than the page scrolls sideways inside the table. |
+| Explain Plan | A schema field, a query field and the **Use Selected Query** and **Explain** buttons, above the returned plan: ID, select type, table, partitions, access type, possible keys, key, key length, ref, rows, filtered and extra. The plan keeps the order the server returned it in, and its columns cannot be sorted. A column that is blank in every row narrows to its header, and two-word headers wrap, so more of the plan fits on screen. A plan wider than the page scrolls sideways inside the table. Until a plan comes back the region says so. |
 
 To take a plan:
 
 1. Select a statement row and click **Use Selected Query**. Its text and schema are copied into the Explain Plan region.
-2. Substitute real values for the `?` placeholders a digest carries. A digest also puts a space before every parenthesis, so a statement with a function call such as `COUNT ( * )` needs that space removed before MySQL accepts it.
+2. Substitute real values for the `?` placeholders a digest carries. The other digest renderings, a space before every parenthesis, backticks around function names such as `ROUND`, and `DISTINCTROW` inside an aggregate, are undone by the job itself: it normalizes that text and runs the EXPLAIN in a session whose `sql_mode` includes `IGNORE_SPACE`. Text you type by hand is sent as typed.
 3. Click **Explain**. The console submits the Run EXPLAIN job ([chapter 8](jobs.md#jobs)) for you and renders the plan it returns.
 
 <video class="walkthrough" src="images/run-explain.mp4" poster="images/run-explain-final.png" autoplay loop muted playsinline controls aria-label="Query Analyzer: a statement is selected, copied into the Explain Plan region with Use Selected Query, its placeholder filled in, and the plan rendered after Explain"></video>
@@ -207,9 +207,9 @@ Turns the same statement-digest data into a trend: how latency and execution vol
 
 Every statement is counted on this page, including the plug-in's own monitoring statements, which the Overview page and Query Analyzer hide by default. The window aggregate is built from the top 25 statements of each 5-minute collection, so a statement outside every collection's top 25 contributes nothing to it.
 
-The Last day window is exact. The Last week and Last month windows are served pre-rolled (hourly for the week, daily for the month), each sample an average per-collection value. The table's executions, latencies, lock time, row counts and no-index counts are scaled by the sample span in 5-minute collections (twelve per hourly sample, 288 per daily one, or the window's own cadence while the window holds only one rolled-up sample, typically a newly added target), so they are estimates and remain approximate, the same rule as the Waits page. Averages and ratios are unaffected.
+Every window total is exact. The Last day window sums the 5-minute collections themselves. The Last week and Last month windows are read from Enterprise Manager's hourly and daily rollups: a rollup row holds a statement's average per collection and the number of collections the statement was in, and the two are multiplied for each statement. A statement that ran in a few collections of an hour or a day is counted for those collections only. Averages and ratios are computed from the window totals.
 
-Two limits apply to the estimate. It assumes the shipped 5-minute schedule: if you change the `StatementDigestProfile` collection interval in Metric and Collection Settings, Week and Month totals scale by the wrong factor. A rolled-up average per statement covers only the collections that statement was in the top 25 for, so a statement active in part of a bucket is over-counted in proportion, and a one-off query can look heavier in the Month window than it was. Use the Last day window when the exact figure matters.
+Two limits apply to the Last week and Last month windows. They cover the rollup rows of the last 7 and 31 days, and they trail the repository's rollup job, so the most recent hours (up to a day) are not in them and they are empty for the first day after a target is added. A statement outside the top 25 of a collection is not in that collection's rollup either, as on the Last day window.
 
 Read `active_digest_count` as the freshness signal: the digest tables retain their last rows when a collection window sees no activity, while the summary row is always current ([10.4](whats-new.md#104-general-availability-2026-10-23)).
 
@@ -282,7 +282,9 @@ Use it after an incident to tell file I/O from lock contention from internal syn
 
 Socket waits (`wait/io/socket/*`, the server waiting on its clients) are excluded from the chart and the rankings so that contention inside the server is not flattened by network time; their window total is the Socket Wait Time tile.
 
-The Last day window is exact. The Last week and Last month windows are served pre-rolled (hourly for the week, daily for the month), each sample an average per-collection value. Totals and the collection count are scaled by the sample span (or by the window's own cadence, an hour or a day, while the window holds only one rolled-up sample, typically a newly added target), so they are estimates and remain approximate. A dash means not measured in the window (for example, an average wait at zero waits).
+The tiles and the two tables are exact in every window. The Last day window sums the 1-minute collections themselves. On Last week and Last month the Socket Wait Time and Collections tiles and both tables are read from Enterprise Manager's hourly and daily rollups, each event weighted by the number of collections it appeared in, and the collection count is the number of collections the rollups hold.
+
+The chart plots the rolled-up averages, one point per hour for the week and one per day for the month, so its peaks look lower. The two windows trail the repository's rollup job by up to a day. A dash means not measured in the window (for example, an average wait at zero waits).
 
 An idle server still counts: every minute after the first that had no wait activity is stored as an explicit idle reading (zero active events, the event and class `idle`), and the collection count is taken from those readings, so a quiet server shows the full number of collections rather than one. The wait tables and the chart carry no rows for idle minutes.
 
@@ -298,8 +300,8 @@ Breaks file I/O down four ways (by host, by thread, by file and by type (wait ev
 | Name | Description |
 |---|---|
 | By Host | I/O count and latency per connecting host. |
-| By Thread | I/O count, total, minimum, average and maximum latency per thread, with the thread's user and process-list ID. |
-| By File | I/O count and latency per file, split into read, write and misc activity. |
+| By Thread | I/O count, total, minimum, average and maximum latency per thread, with the thread's user and process-list ID. Opens with the highest total latency first. |
+| By File | I/O count and latency per file, split into read, write and misc activity. Opens with the highest total latency first. |
 | By Type | I/O count and latency per wait event, with read and write counts, bytes and averages. |
 
 Source: `SysIoByHost` (`sys.x$host_summary_by_file_io`), `SysIoByThread` (`sys.x$io_by_thread_by_latency`), `SysIoByFile` (`sys.x$io_global_by_file_by_latency`) and `SysIoByWait` (`sys.x$io_global_by_wait_by_latency`).
@@ -355,6 +357,28 @@ As on Tables, the 500 largest user indexes are listed, with **Other user indexes
 
 A count of 0 for full scans or unused indexes is shown in green only once the server has been up for 24 hours; sooner it reads 0 in gray, because the counters have had little time to see use.
 
+The objects behind the unused and redundant counts, and two further findings, are reported by five compliance rules in the MySQL Schema Standard ([9.3](compliance-rules.md#93-rules-by-standard)): an index with no reads since restart (only once the server has been up seven days), an index covered by another index, a table with no primary key, an auto-increment column that has used 80 percent of its type's range (Warning) and one that has used 95 percent (Critical). The rules read the `SchemaAdvisor` metric group, which lists at most 100 objects of each kind with the evidence for it: the server uptime, the estimated rows, or the next value, the type's maximum and the percent used.
+
+The `SchemaAdvisor` list is stable from one collection to the next. Indexes and tables are listed by schema, table and index name, so the first 100 are the same 100 until a finding is added or fixed; tables without a primary key are no longer ordered by their estimated row count, which changes between reads. Auto-increment columns are listed fullest first, and columns with the same percent used are ordered by schema, table and column.
+
+A violation for one object closes when that object leaves the list, which on a server with more than 100 findings of a kind can happen with nothing fixed.
+
+Four more rules in the Schema Standard therefore read exact counts that the Indexes page tiles and `IndexSummary` take from the whole server, with no limit, and stay open for as long as any finding of the kind exists: **Unused Indexes Exist (Exact Total)** (also only once the server has been up seven days), **Redundant Indexes Exist (Exact Total)**, **Tables Without a Primary Key Exist (Exact Total)** and **Auto-Increment Columns Near Their Limit Exist (Exact Total)**, which counts columns at 80 percent used or more.
+
+The two counts that the Indexes page does not show are the `IndexSummary` columns `no_primary_key_tables` and `auto_increment_near_limit`; each is blank, with a reason in `no_primary_key_note` or `auto_increment_note`, when it could not be measured.
+
+When `performance_schema` is off or the table I/O instrument is disabled, no unused-index finding can be made, and the per-index unused-index violations would close as if every index had been fixed. While that is the case the `SchemaAdvisor` group instead writes one `unused_index` row with `finding` 0 and the object `/usage-not-observed/`, whose detail says why the check did not run, and the **Unused-Index Check Not Running** rule (Minor Warning) reports it. The per-index violations still close; this one replaces them until table I/O is observed again. When the unused-index statement itself fails, no such row is written: the failure is a collection error, as before.
+
+A one-off failure that may pass, such as a timeout reading the instrumentation state or, when unused indexes were found, the server uptime that the unused-index rule needs, is also a collection error and writes neither findings nor this row, so EM keeps the previous values instead of closing every unused-index violation for an hour.
+
+The same holds for the exact totals. When any statement behind the `IndexSummary` row times out, loses its connection (MySQL errors 2002, 2003, 2006, 2013, 1040, 1205 and 1213) or cannot connect, `IndexSummary` reports a collection error that names the statement, or the failed connection, and writes no row.
+
+The whole row is all or nothing: the Indexes page tiles keep their last values and the total rules stay as they were until the next hourly collection. A blank total would read as none and close them.
+
+A condition that cannot pass, such as a missing `sys` schema, an account that may not read a view, or a statement the server version does not support (unknown column or syntax error), still writes the row with the figure blank and the reason in its note column.
+
+The auto-increment value comes from the server's statistics cache, so on MySQL 8.0 and later it can trail the live counter by up to `information_schema_stats_expiry` (one day by default). A metric-store rule is evaluated when the standard is evaluated, not when the metric uploads.
+
 Source: `IndexSummary` (from the `sys` views `schema_tables_with_full_table_scans`, `schema_unused_indexes` and `schema_redundant_indexes`, and `INFORMATION_SCHEMA`) and `IndexStorage` (from `INFORMATION_SCHEMA.STATISTICS` and `mysql.innodb_index_stats`), collected hourly.
 
 #### Backup
@@ -380,7 +404,7 @@ The server's settings in one table, so a value can be found by name instead of b
 
 The page reads the seven settings areas from the server when it opens, one area after another, so the table fills in as each area answers; an area still being read shows a line saying so, and an area that could not be read says "settings unavailable" without hiding the others. **Refresh** reads them again. There is no description column because MySQL does not report one.
 
-The **Instance** area is the eighth. It lists the instance's own facts: **Host**, **Version**, **TCP/IP Port**, **Unix Socket**, **Base Directory**, **Data Directory** and **Temp Directory**. Version and the three directories come from the plug-in's last instance collection, which runs every 15 minutes, so they are read from the stored collection and not from the server. Host, port and socket are the target's own properties. A value that is empty, such as the socket of a target added by host and port, shows a dash.
+The **Instance** area is the eighth. It lists the instance's own facts: **Host**, **Server**, **Version**, **TCP/IP Port**, **Unix Socket**, **Base Directory**, **Data Directory** and **Temp Directory**. Server is the flavor the plug-in detected from the version string, MySQL or MariaDB. Server, Version and the three directories come from the plug-in's last instance collection, which runs every 15 minutes, so they are read from the stored collection and not from the server. Host, port and socket are the target's own properties. A value that is empty, such as the socket of a target added by host and port, shows a dash.
 
 Source: `ConnectionLive`, `ThreadsLive`, `InnodbConfigurationLive`, `StatementProcessingLive`, `OptimizerLive` and `TableConfigurationLive`, read live, and `InstanceInfo` for the Instance area.
 
@@ -410,7 +434,7 @@ A line above the panels counts the regions by status. It says that all of them a
 
 The page runs the checks live, under the target's monitoring credentials, when it opens and each time you choose **Refresh**. It does not refresh by itself. A line under the panels says when the checks ran, in your browser's time zone. While the checks run the page says so and **Refresh** is unavailable.
 
-If the checks cannot be read, do not answer within 30 seconds, or return nothing, the page shows Unknown with a sentence saying so, and nothing is reported as ready. Returning nothing is what happens when the MySQL Connector/J driver is not installed on the agent host ([2.9](prerequisites.md#29-mysql-connectorj-on-agent-hosts)). Choose **Refresh** to try again; after a timeout, the earlier check may still be finishing on the agent when you press it.
+If the checks cannot be read, do not answer within 60 seconds, or return nothing, the page shows Unknown with a sentence saying so, and nothing is reported as ready. Returning nothing is what happens when the MySQL Connector/J driver is not installed on the agent host ([2.9](prerequisites.md#29-mysql-connectorj-on-agent-hosts)). Choose **Refresh** to try again; after a timeout, the earlier check may still be finishing on the agent when you press it.
 
 <video class="walkthrough" src="images/monitoring-readiness.mp4" poster="images/monitoring-readiness-final.png" autoplay loop muted playsinline controls aria-label="Monitoring Readiness: the page with four of five features ready, scrolled to the performance_schema section where the Statement instruments check reads Attention and shows the statement to run"></video>
 
@@ -427,7 +451,7 @@ Shows the plug-in license this database target is running under, and whether it 
 
 | Name | Description |
 |---|---|
-| Licenses | One row for the target: customer, type, status, expiration date, licensed instances and days remaining. A key that never expires shows No expiry in the Days Remaining column. Customer, Type, Expiration and Instances show `--` unless the key is Active or Expired, because for any other status the key could not be verified. |
+| Licenses | One row for the target: customer, type, status, expiration date, licensed instances and days remaining. A key that never expires shows No expiry in the Days Remaining column. On the last day the key is valid, Days Remaining reads Expires today and the status is still Active. Customer, Type, Expiration and Instances show `--` unless the key is Active or Expired, because for any other status the key could not be verified. |
 
 The license key is set in the target's Monitoring Configuration, not on this page. The page reads the license status the plug-in collects every 15 minutes, so a new target shows Not checked yet until its first collection. Any status other than Active pauses metric collection for the target until the key is fixed.
 
@@ -436,9 +460,11 @@ A banner appears at the top of every MySQL Database page when the license needs 
 Source: `License`.
 
 ## 5.2 MySQL InnoDB Cluster pages
-A MySQL InnoDB Cluster target has four pages, listed in a flat navigation tree: the Overview page and three Group Replication deep dives. All four describe the group as a whole and identify members as `host:port` rather than as the bare UUIDs Group Replication reports.
+A MySQL InnoDB Cluster target has six pages, listed in a flat navigation tree: the Overview page, four Group Replication deep dives and Monitoring Readiness. The first five describe the group as a whole and identify members as `host:port` rather than as the bare UUIDs Group Replication reports.
 
-The three deep-dive pages share a shape: a per-member table for the current collection window, and one headline chart over the last 24 hours. A line above the table says when it was collected and a line above the chart says it covers the past day; a table with no rows gives the reason. Their values are deltas over the collection interval, so the first window after deployment is a baseline and its cells read as an em dash; that is correct, not a fault. An em dash anywhere on these pages means the value was not measured; it does not mean zero.
+The four deep-dive pages share a shape: a per-member table for the current collection window, and one headline chart over the last 24 hours. A line above the table says when it was collected and a line above the chart says it covers the past day; a table with no rows gives the reason.
+
+On the Consensus, Messaging and Certification pages the values are deltas over the collection interval, so the first window after deployment is a baseline and its cells read as an em dash; that is correct, not a fault. The Flow Control page shows queue depths from the first collection and has em dashes only in its change columns until the second. An em dash anywhere on these pages means the value was not measured; it does not mean zero.
 
 #### Overview (cluster)
 ![The MySQL InnoDB Cluster Overview page: availability history and the Group Summary with members online, primary and secondary counts and the group state](images/cluster-overview.png)
@@ -448,12 +474,42 @@ The default page for a MySQL InnoDB Cluster target: who is in the group, what ro
 | Name | Description |
 |---|---|
 | Availability | Enterprise Manager's Up/Down record for the cluster target over the last 24 hours, which is what the console shows. |
+| Cluster Health | A callout stating the cluster's fault tolerance in a sentence, above tiles for Fault Tolerance, Assessed By, Why Not MySQL Shell, Cluster Status, Cluster Status Text, Online Members of Configured Members, Primary Instance and Topology Mode. |
 | Group state callout | A one-line statement of the group's current state, at the top of Group Summary when there is something to say about it. It is absent while every member is ONLINE. |
 | Group Summary | Members online, the primary count, the secondary count, and a note on the group's state. |
 | Members | One row per member: the composed `host:port` label, role, state, version and UUID. |
 | Replication Activity (Last 24 Hours) | Three per-member charts, applier queue, certification queue and conflicts detected. |
 
-Source: `GroupSummary` and `GroupMembers` (`performance_schema.replication_group_members`) for the summary and members table; `GroupMemberStats` (`performance_schema.replication_group_member_stats`) for the charts.
+Source: `GroupSummary` and `GroupMembers` (`performance_schema.replication_group_members`) for the summary and members table; `GroupMemberStats` (`performance_schema.replication_group_member_stats`) for the charts; `ClusterHealth` (MySQL Shell, `dba.getCluster().status()`) for Cluster Health.
+
+**Cluster Health is MySQL Shell's view of the whole cluster.** Group Summary and Members read Group Replication's membership as the answering member sees it. A member that is stopped cleanly leaves the group, so a three-member cluster with one member stopped reads 2 of 2 there, with nothing missing. MySQL Shell compares the group with the members configured in the cluster's metadata, so Cluster Health reads 2 online of 3 configured for the same cluster, with the status `OK_NO_TOLERANCE_PARTIAL`.
+
+**Fault Tolerance groups MySQL Shell's status word.** The plug-in counts no members and applies no quorum rule of its own. Cluster Status and Cluster Status Text show what MySQL Shell said; Fault Tolerance is the value the alert reads:
+
+| Fault Tolerance | MySQL Shell cluster status | Meaning | Default severity |
+|---|---|---|---|
+| `OK` | `OK` | Every configured member is ONLINE and the cluster tolerates at least one failure. | none |
+| `PARTIAL` | `OK_PARTIAL` | The cluster tolerates a failure, and a configured member is not ONLINE. | Warning |
+| `NO_TOLERANCE` | `OK_NO_TOLERANCE`, `OK_NO_TOLERANCE_PARTIAL` | The cluster is serving and cannot lose another member. | Warning |
+| `NO_QUORUM` | `NO_QUORUM` | The cluster has lost its majority. | Critical |
+| `OFFLINE` | `OFFLINE` | Group Replication is not running on the cluster. | Critical |
+| `ERROR` | `ERROR` | MySQL Shell reports the cluster in error. | Critical |
+| `UNREACHABLE` | `UNREACHABLE`, `UNKNOWN` | MySQL Shell could not reach the cluster and reports no state for it. | Warning |
+| `INVALIDATED`, `FENCED_WRITES` | the same word | The cluster was invalidated by a ClusterSet failover, or its writes are fenced. | Warning |
+| `OTHER` | any other word | A status this release does not know. The word is in Cluster Status. | Warning |
+| `ASSESSMENT_FAILED` | none | MySQL Shell is installed and failed for a reason an operator can fix, such as a timeout, a refused login or a member out of reach. Nothing was checked. | Warning |
+| `NOT_ASSESSED` | none | MySQL Shell is not installed or does not apply to the target, or it answered and gave no status for the cluster. | none |
+
+The alert needs the value on two collections in a row, so a member that restarts inside one 5-minute interval raises nothing ([7.1](alerts-and-thresholds.md#71-default-thresholds)).
+
+**Without MySQL Shell there is no verdict.** Assessed By reads `UNAVAILABLE`, Why Not MySQL Shell names the reason, and both member counts read -1. Fault Tolerance then reads one of two values, and the reason decides which:
+
+- `NOT_ASSESSED` when MySQL Shell is absent or does not apply: `MYSQLSH_NOT_FOUND`, `SOCKET_CONNECTION`, `NOT_A_CLUSTER`, `KERBEROS_NOT_SUPPORTED` and `KERBEROS_CLIENT_UNAVAILABLE`. It raises nothing.
+- `ASSESSMENT_FAILED` for every other reason. These are faults an operator can fix, and the value is a WARNING.
+
+The two are separate because of what happens to an incident that is already open. A cluster that loses quorum raises a CRITICAL incident for `NO_QUORUM`. If the cluster then stops answering MySQL Shell, the value becomes `ASSESSMENT_FAILED`, and the incident steps down to WARNING and stays open. It clears when MySQL Shell answers again and reports `OK`. `NOT_ASSESSED` matches no threshold, so it clears an open incident: that is correct when MySQL Shell has been removed from the agent host, and it is why a failing MySQL Shell does not report it.
+
+Two reasons are specific to a Cluster target. `NOT_A_CLUSTER` means no listed member is part of an InnoDB Cluster, as on a plain Group Replication group; it is a fact about the target and raises no alert. `GROUP_REPLICATION_INACTIVE` means every listed member that answered belongs to an InnoDB Cluster and has Group Replication stopped, so none of them can report the cluster's state; it raises a WARNING. With one member listed, the rest of the cluster may still be serving, which is why the plug-in reports no verdict instead of `OFFLINE`. List every member on the target ([4.1](targets-and-properties.md#41-target-properties)) so that MySQL Shell can ask one that is serving.
 
 #### Consensus
 ![The Consensus page: per-member consensus proposals and timings for the current window, and the proposals chart over the last 24 hours](images/cluster-consensus.png)
@@ -491,11 +547,45 @@ Shows certification and consistency-wait activity: how much work the certifier i
 
 Source: `GrCertification`, the server's `Gr_*` status counters, collected as deltas over the interval.
 
+#### Flow Control
+Shows the two queues that make Group Replication slow writers down, for each member of the group. When a member's certification queue or applier queue passes its flow-control threshold, the group throttles the members that accept writes until the member catches up. Use this page when writes slow down across the group, when a member falls behind, or when the queue thresholds ([7.1](alerts-and-thresholds.md#71-default-thresholds)) fire.
+
+| Name | Description |
+|---|---|
+| Per-Member Queues (Current Window) | One row per member: the certification queue and the applier queue as they stand now, then the change since the previous collection in transactions checked, conflicts detected, remote transactions applied, and local transactions proposed and rolled back. Conflicts % is the share of checked transactions that conflicted. The last three columns are the flow-control mode and the certifier and applier thresholds. |
+| Queue Depth (Last 24 Hours) | The certification queue for each member over the last 24 hours. |
+
+Source: `GrFlowControl`, read from `performance_schema.replication_group_member_stats`. All Metrics also holds the rest of the flow-control settings: period, hold percent, release percent, member quota percent, and the minimum, minimum recovery and maximum quotas.
+
+**One connection shows every member.** The plug-in reads the table on the member it is connected to. That member holds a row for each member of the group, built from the statistics the members send each other, so the page covers the whole group without a connection to each member. A row for another member is as current as that member's last statistics message. With an endpoint list, the plug-in tries the endpoints in order ([4.1](targets-and-properties.md#41-target-properties)), and the row marked Connected Member in All Metrics is the member it reached.
+
+**The settings belong to the connected member.** Flow Control Mode and the two thresholds are that member's own `group_replication_flow_control_*` values, so they read as an em dash on every other row. Set them the same on every member of the group: a member that differs shows its own values only while the plug-in is connected to it. A server that does not have one of these variables shows an em dash for it.
+
+**Queue depths are current values; the other figures are changes.** A queue depth is the number of transactions waiting at the moment of the collection, so a queue that fills and drains between two collections does not show. The change columns count from the previous collection, however long ago that was, and read as an em dash for the first collection, for a member that joined during the window, and after the plug-in connects to a different member. A counter that restarted, for example when a member rejoins, also reads as an em dash for that window, because the change is not known. Conflicts % reads as an em dash when either of its two counts does.
+
+This group has no alert conditions of its own. The queue-depth alerts are the thresholds on the Group Replication Member Stats group: the certification queue (`count_transactions_in_queue`) and the remote applier queue (`count_transactions_remote_in_applier_queue`) each raise a warning above 100 and a critical alert above 1000 ([7.1](alerts-and-thresholds.md#71-default-thresholds)). The thresholds shown on this page are the flow-control settings of the connected member, shown as data.
+
+#### Monitoring Readiness (Cluster)
+
+Shows whether the Cluster target can be monitored the way the Overview page needs. Use it when Cluster Health reads `NOT_ASSESSED` or `ASSESSMENT_FAILED`, when the target lists several endpoints and you want to know which one is in use, or after changing the target's connection settings. It only reads; it changes nothing.
+
+| Name | Description |
+|---|---|
+| Connection and privileges | The monitoring connection: the account, the server version and how it connects. With an endpoint list, one **Endpoint** check per entry follows, in the order of the list: `reachable`, `refused`, `timed out` or `unreachable`, with the class of the failure. The endpoint the connection went through reads `reachable, in use by this check`, and the Database connection check names it. An endpoint that does not answer shows as Attention ([4.1](targets-and-properties.md#41-target-properties)). |
+| MySQL Shell | Whether `mysqlsh` is found on the agent host, whether its version is in the supported range for the server, and whether the target's connection settings can be used by it. Without MySQL Shell, Cluster Health reports `NOT_ASSESSED` and raises no alert ([2.2](prerequisites.md#22-mysql-shell-for-cluster-and-clusterset-targets)). With a MySQL Shell that is installed and fails, it reports `ASSESSMENT_FAILED`, a WARNING ([5.2](#52-mysql-innodb-cluster-pages)). |
+| Registered MySQL Routers | The versions of the Routers registered in the cluster metadata, with the same rule as on a ClusterSet target ([5.3](#53-mysql-innodb-clusterset-pages)). |
+
+Statuses, the **Refresh** button, the line saying when the checks ran and the Unknown states are the same as on the MySQL Database page. A Cluster target has no license of its own, so the page has no license banner.
+
+On a server without the InnoDB Cluster metadata schema, as on a plain Group Replication group, the Registered MySQL Routers check reads "not applicable" and passes: MySQL Routers register in that metadata, so none can be registered.
+
+Source: `readiness_detail` on the Cluster target, read live.
+
 ## 5.3 MySQL InnoDB ClusterSet pages
 A MySQL InnoDB ClusterSet target has two pages: Overview and Monitoring Readiness. Its left navigation lists those two pages and no database page.
 
 #### Overview (ClusterSet)
-![The MySQL InnoDB ClusterSet Overview page: DR Promotion Readiness assessed by the MySQL Shell AdminAPI, the ClusterSet summary and the contributing signals](images/clusterset-overview.png)
+![The MySQL InnoDB ClusterSet Overview page: DR Promotion Readiness assessed by the MySQL Shell AdminAPI, with a note naming a MySQL Router that is pinned to one cluster, and the ClusterSet summary](images/clusterset-overview.png)
 
 Answers one question (can this ClusterSet be failed over right now) and shows every signal that went into the answer, including which tool produced it. Use it before a planned switchover, during a disaster-recovery decision, and whenever the DR Promotion Ready alert fires ([7.1](alerts-and-thresholds.md#71-default-thresholds)).
 
@@ -503,10 +593,15 @@ Answers one question (can this ClusterSet be failed over right now) and shows ev
 |---|---|
 | DR Promotion Readiness | A callout in this region stating the verdict in a sentence, above tiles for DR Promotion Ready, Assessed By, Why Not MySQL Shell, Collected At, and MySQL Shell's own ClusterSet status and status detail. |
 | ClusterSet | The ClusterSet's identity as MySQL Shell reports it: domain name, primary cluster, global primary instance and replica cluster count. |
-| Contributing Signals | The inputs to the verdict: Assessed By repeated, primary healthy, replica clusters healthy, ClusterSet replication channel, worst replica GTID lag and worst replica errant transactions. |
-| Clusters in this ClusterSet | One row per cluster: role, global status, ClusterSet replication status, transaction set consistency, missing and errant transaction counts, primary instance, and the missing and errant GTID sets. |
+| Contributing Signals | The inputs to the verdict: Assessed By repeated, primary healthy, replica clusters healthy, replica clusters complete, ClusterSet replication channel, worst replica GTID lag, worst replica time lag and worst replica errant transactions. |
+| Clusters in this ClusterSet | One row per cluster: role, fault tolerance, cluster status, configured and online members, global status, ClusterSet replication status, transaction set consistency, missing and errant transaction counts, time lag, time lag status, clock skew, primary instance, the missing and errant GTID sets, and the cluster status detail. |
+| MySQL Routers | One row per MySQL Router registered in the ClusterSet metadata: its label, target cluster, the Enterprise Manager target that monitors it and that target's status, invalidated cluster policy, version and address. A sentence above the table counts the registered Routers and the monitored ones by status. |
 
-**DR Promotion Ready is the plug-in's own gate, not a MySQL Shell field.** It requires at least one replica cluster, a ClusterSet status of HEALTHY, a positively identified healthy primary, every replica cluster healthy with its replication channel up and its transaction set consistent, no errant transactions, and a known GTID lag at or under the target's **DR Max Tolerated GTID Lag** ([4.1](targets-and-properties.md#41-target-properties)). The verdict is never shown without **Assessed By** beside it, and a value that was not measured renders as an em dash or as a phrase saying why, never as `0`, `No` or `OK`.
+**DR Promotion Ready is the plug-in's own gate, not a MySQL Shell field.** It requires at least one replica cluster, a ClusterSet status of HEALTHY, a positively identified healthy primary, every replica cluster healthy with its replication channel up and its transaction set consistent, no replica cluster missing a member, no errant transactions, and a known GTID lag at or under the target's **DR Max Tolerated GTID Lag** ([4.1](targets-and-properties.md#41-target-properties)). The verdict is never shown without **Assessed By** beside it, and a value that was not measured renders as an em dash or as a phrase saying why, never as `0`, `No` or `OK`.
+
+**A replica cluster that is missing a member is not promotion-ready.** MySQL Shell keeps a replica cluster's global status at OK, and the ClusterSet at HEALTHY, while the cluster runs on fewer members than it is configured with. The cluster's own status says so (`OK_PARTIAL` or `OK_NO_TOLERANCE_PARTIAL`), and from this release that closes the gate: `replica_clusters_complete` reads 0 and `dr_promotion_ready` reads 0 until every configured member of every replica cluster is ONLINE again. A replica cluster built with one or two members is different. It reads `OK_NO_TOLERANCE` with every member ONLINE, so it is not missing a member and does not close the gate.
+
+**Fault tolerance is reported per cluster.** Each row of Clusters in this ClusterSet carries the cluster's own status and status text as MySQL Shell reports them, its configured and online member counts, and the Fault Tolerance value described in [5.2](#52-mysql-innodb-cluster-pages). A WARNING or CRITICAL on it names the cluster. A replica cluster built with one or two members carries the `NO_TOLERANCE` warning for as long as it has that size; if that size is your design, change the threshold for that target ([7.2](alerts-and-thresholds.md#72-changing-thresholds)).
 
 **Not assessed is a value of its own.** Every number on the ClusterSet Health metric is always set: 1 or 0 for a check that ran, a count, or -1 when nothing was assessed. `health_status` states the verdict in words: `READY` or `NOT_READY` when the MySQL Shell AdminAPI assessed the ClusterSet, and `UNKNOWN` when no readiness check ran. So `dr_promotion_ready` 0 always means a check ran and failed, and the DR Promotion Ready alert fires only on 0. A ClusterSet with no replica clusters reads `NOT_READY` with a replica cluster count of 0, and its replica health, channel, lag and errant-transaction values read -1, because there is nothing to assess them on.
 
@@ -516,11 +611,32 @@ The plug-in therefore treats `CONNECTING` as unknown rather than as healthy: the
 
 **Without MySQL Shell the page degrades deliberately.** If `mysqlsh` is not on the agent user's PATH, the plug-in falls back to a repository rollup: **Assessed By** names the rollup rather than the MySQL Shell AdminAPI, **Why Not MySQL Shell** reads `MYSQLSH_NOT_FOUND`, the Clusters table is empty because nothing could be read (not because every cluster is fine) and the verdict reads UNKNOWN: `health_status` is `UNKNOWN` and `dr_promotion_ready` is -1.
 
-The rollup reports the local primary member's state and the local ClusterSet replication channel, but nothing about replica clusters. It never reports ready or not ready, so the DR Promotion Ready alert does not fire on it. A missing MySQL Shell is a prerequisite on the agent host, not a disaster-recovery problem ([2.2](prerequisites.md#22-mysql-shell-for-clusterset-targets)).
+The rollup reports the local primary member's state and the local ClusterSet replication channel, but nothing about replica clusters. It never reports ready or not ready, so the DR Promotion Ready alert does not fire on it. A missing MySQL Shell is a prerequisite on the agent host, not a disaster-recovery problem ([2.2](prerequisites.md#22-mysql-shell-for-cluster-and-clusterset-targets)).
 
-When MySQL Shell is installed but fails (wrong credentials, a member or endpoint it cannot reach, a Kerberos ticket or configuration file problem, a truststore it needs, a timeout, or output it cannot read) the Fallback Reason alert raises WARNING and names the reason, so a broken DR check does not go unnoticed ([7.1](alerts-and-thresholds.md#71-default-thresholds)).
+**Without MySQL Shell, over JDBC.** With **Health Source Mode** `JDBC_METADATA` ([4.1](targets-and-properties.md#41-target-properties)), or in `AUTO` when MySQL Shell is missing or cannot reach a member ([2.2](prerequisites.md#22-mysql-shell-for-cluster-and-clusterset-targets)), the page reads the InnoDB Cluster metadata and the Group Replication views of the members the agent can reach. **Assessed By** reads `JDBC metadata`, the verdict stays Unknown (readiness is never decided without MySQL Shell), and a tile for a value that needs MySQL Shell, such as GTID lag, says it is not assessed. The Clusters table lists every cluster the metadata names; a cluster no listed member reached shows an unknown status and its configured member count. Add members of every cluster to the target's endpoint list to assess every cluster.
 
-Source: `ClusterSetHealth` and `ClusterSetClusters`, both produced by running MySQL Shell's `clusterSet.status()` AdminAPI call from the agent host, on a 5-minute collection.
+When MySQL Shell is installed but fails (wrong credentials, a member or endpoint it cannot reach, a Kerberos ticket or configuration file problem, a CA Certificate File it needs, a certificate it rejects, a timeout, or output it cannot read) the Fallback Reason alert raises WARNING and names the reason, so a broken DR check does not go unnoticed ([7.1](alerts-and-thresholds.md#71-default-thresholds)).
+
+When a ClusterSet that had a MySQL Shell verdict stops getting one, the Health Stale alert raises WARNING after three collections in a row without a verdict and names the UTC time of the last verdict. The callout on this page adds that time while the health is stale, converted to the time zone of your browser like every other time on the page. The alert clears on the next verdict ([7.1](alerts-and-thresholds.md#71-default-thresholds)). A target in `JDBC_METADATA` mode never raises it.
+
+**The MySQL Routers region lists every Router the ClusterSet metadata knows.**
+
+![The MySQL Routers region of the ClusterSet Overview: eight registered Routers, one monitored by an Enterprise Manager target that is up, and one pinned to a replica cluster](images/clusterset-overview-routers.png)
+
+The list comes from the InnoDB Cluster metadata, not from the Routers, so it needs no MySQL Shell and no connection to a Router. It is collected every 15 minutes.
+
+- **Target Cluster** is `primary` for a Router that follows the ClusterSet primary, or the name of the one cluster the Router is pinned to.
+- **Enterprise Manager Target** and **Status** are filled for a Router that has a MySQL Router target associated with this ClusterSet target. The page matches the two by host name and REST API port. A Router without such a target reads `Registered, not monitored`. To monitor it, add a MySQL Router target with the bulk onboarding script, which creates the association when it adds the target ([MySQL Router rows](migration-from-omys.md#mysql-router-rows)).
+- **A registration left by an earlier bootstrap stays in the list.** The metadata keeps a row for every Router that was ever bootstrapped, and nothing in it tells a running Router from one that is gone. Remove a registration that is no longer in use with `clusterSet.removeRouterMetadata()` in MySQL Shell.
+- **The host name must match.** A Router registered in the metadata under a short host name does not match a target that was added with the fully qualified name. That Router reads `Registered, not monitored`, and the sentence above the table reports a Router target that matches no registration.
+- **Your view privileges apply.** The page shows a Router target only to a user who has the View privilege on it. For a user without that privilege, the Router reads `Registered, not monitored` even when a target exists.
+- **If Enterprise Manager cannot read the association**, the two columns read `Status unavailable`. They do not read `Registered, not monitored`.
+
+**A pinned Router does not follow a promotion.** When a Router's target cluster is a named cluster, the Router keeps routing to that cluster after a ClusterSet switchover or failover. The DR Promotion Readiness region names each such Router in a note under the verdict, listed by cluster. The note does not change the verdict: DR Promotion Ready describes the ClusterSet, and the note describes where clients of those Routers will connect afterwards. A Router with no recorded policy is not named.
+
+Incidents for a Router are raised on its own MySQL Router target ([5.4](#54-mysql-router-pages)). Enterprise Manager does not copy them to the ClusterSet target; the status column and the sentence above the table are the ClusterSet-level summary.
+
+Source: `ClusterSetHealth` and `ClusterSetClusters`, both produced from one run of MySQL Shell's `clusterSet.status()` AdminAPI call on the agent host. The two groups share one 5-minute collection schedule, listed under ClusterSet Health. The MySQL Routers region reads `ClusterSetRouters`, collected every 15 minutes, and the Enterprise Manager repository for the associated targets and their status.
 
 #### Monitoring Readiness (ClusterSet)
 ![The ClusterSet Monitoring Readiness page: the database connection and the MySQL Shell checks, all OK](images/clusterset-readiness.png)
@@ -529,9 +645,45 @@ Shows whether the ClusterSet target can be monitored the way the Overview page n
 
 | Name | Description |
 |---|---|
-| Connection and privileges | The monitoring connection: the account, the server version and how it connects. |
-| MySQL Shell | Whether `mysqlsh` is found on the agent host, and whether the target's connection settings can be used by it: a Unix-socket target, a TLS mode of verify_ca or verify_identity, or an unreadable Kerberos configuration file each make the plug-in fall back to the repository rollup. Both checks are optional, so a problem shows as Attention, not Not functional ([2.2](prerequisites.md#22-mysql-shell-for-clusterset-targets)). |
+| Connection and privileges | The monitoring connection: the account, the server version and how it connects. With an endpoint list, one **Endpoint** check per entry follows, as on a Cluster target ([5.2](#52-mysql-innodb-cluster-pages)). |
+| MySQL Shell | Whether `mysqlsh` is found on the agent host, whether its version is in the supported range for the server, and whether the target's connection settings can be used by it. The version check shows the MySQL Shell version beside the server version; a MySQL Shell older than 8.4, or of an older release series than the server, shows as Attention with the release to install. A Unix-socket target, a TLS Mode of `verify_ca` or `verify_identity` with no usable CA Certificate File, or an unreadable Kerberos configuration file each make the plug-in fall back to the repository rollup. All three checks are optional, so a problem shows as Attention, not Not functional ([2.2](prerequisites.md#22-mysql-shell-for-cluster-and-clusterset-targets)). |
+| Registered MySQL Routers | The versions of the Routers registered in the ClusterSet metadata. A Router of an older release series than the server shows as Attention and is named with its version, as is a Router whose registration holds no version. When no Router is registered the check passes. The check is optional ([2.10](prerequisites.md#210-mysql-router-rest-api)). |
 
 Statuses, the **Refresh** button, the line saying when the checks ran, the Unknown states when the checks cannot be read, and the callout linking to the troubleshooting guide for AI assistants are the same as on the MySQL Database page. A ClusterSet target has no license of its own, so the page has no license banner.
 
 Source: `readiness_detail` on the ClusterSet target, read live.
+
+## 5.4 MySQL Router pages
+A MySQL Router target has four pages: Overview, Routes and Destinations, Connections and Monitoring Readiness. Its left navigation lists those four pages and no database page. Every page reads the Router's REST API, and a value the Router did not report shows as a dash with the reason, never as `0`.
+
+#### Overview (Router)
+Shows whether the Router is running, whether its view of the cluster is current, and whether its routes are alive. It has three regions: the Router details (version, edition, host name, start time, uptime in days, hours and minutes, client connections against the Router's maximum, and the share of that maximum still free), the Metadata Cache callout and table, and a Routes summary. The callout is green when every metadata cache refreshed within the last 60 seconds, a warning above 60 seconds and critical above 300 seconds; a cache that reports no refresh time leaves it gray, never green. Use it as the first check on a Router and when a Router alert fires ([7.1](alerts-and-thresholds.md#71-default-thresholds)).
+
+![The Router Overview page: the Router region with version, edition, host name, start time, uptime, client connections and connection headroom, above the Metadata Cache region with a green callout](images/router-overview.png)
+
+Source: `RouterStatus`, `MetadataCache` and `Routes`.
+
+#### Routes and Destinations
+Lists every route the Router serves, the servers each route sends connections to, and the cluster members the Router has cached. A route's Status reads Alive when it accepts connections and has a usable destination, and Not alive otherwise. The routes refresh every 60 seconds; destinations and cluster topology are collected every 5 minutes, so a change in either shows within that time.
+
+![The Routes and Destinations page: the Routes table with five routes, each with its port, protocol, routing strategy, an Alive status and its connection counts, above the Destinations table](images/router-routes.png)
+
+A MySQL Router 8.4 reports only the host name and port of each cluster member through its REST API. On a Router 8.4 target the Role and Cluster columns of the Destinations table therefore show a dash, and so do the Cluster, ClusterSet, Member Role and Cluster Role columns of the Cluster Topology table. The note under each table says so. Router 9.5 reports them all. Routes, their status and their destination counts are the same on both.
+
+Source: `Routes`, `RouteDestinations` and `RouterTopology`.
+
+#### Connections
+Lists the client connections open through the Router right now: the route, the client and server addresses, when each connection started, and the data sent each way. The list is read live from the Router and shows at most 500 connections. Use it to see who is connected to a route and which server each connection reached.
+
+![The Connections page: one client connection on the bootstrap_rw route with its client address, server address, connection time and the data sent each way](images/router-connections.png)
+
+Source: `RouteConnections`, read live from the Router.
+
+#### Monitoring Readiness (Router)
+Shows whether the Router target can be monitored the way its pages need: the REST connection (port, TLS setting and REST user), the Router's REST plug-ins, and whether the metadata cache is refreshing. Use it when the other Router pages are empty, or after changing the target's connection settings. It only reads; it changes nothing.
+
+Statuses, the **Refresh** button, the line saying when the checks ran and the Unknown states are the same as on the MySQL Database page. A Router target has no license of its own, so the page has no license banner.
+
+![The Router Monitoring Readiness page: the REST connection and REST plug-ins sections, every check OK, with the note on the REST TLS Mode check](images/router-readiness.png)
+
+Source: `readiness_detail` on the Router target, read live.

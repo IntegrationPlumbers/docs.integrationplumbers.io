@@ -12,32 +12,46 @@ NCOLS=16
 # column indexes into F[] (csv_split output)
 C_SRC_TYPE=0 C_SRC_NAME=1 C_NEW_NAME=2 C_TYPE=3 C_AGENT=4 C_HOST=5 C_PORT=6 C_SOCKET=7 C_SECURE=8 C_KRB=9 C_LIC=10 C_USER=11 C_PW=12 C_TSDIR=13 C_TSTYPE=14 C_NOTES=15
 STANDARDS=(xmys_administration_standard xmys_performance_standard xmys_replication_standard xmys_schema_standard xmys_security_standard)
-# The two truststore-backed modes are NOT in
-# this release. opar/resources/target/ip_mysql_*.xml keep the truststore
-# CredentialType/CredentialSet and the ts_* InstanceProperties inside
-# <!-- DEFERRED --> blocks, and guide 2.5/4.1 say so; a tool that accepted them
-# would build an add_target the OMS cannot honour. Reserved, not forgotten:
-# the CSV keeps its use_secure vocabulary of four and its ts_dir/ts_type
-# columns, and row_validate rejects the deferred half by name.
-USE_SECURE_VALUES=' disabled required '
-USE_SECURE_DEFERRED=' verify_ca verify_identity '
-DEFERRED_MSG='not available in this release — see guide 4.1 (truststore credentials are deferred)'
+# Database, Cluster and ClusterSet rows take all four use_secure modes. The
+# two verifying modes need the CA certificate as one PEM file on the agent
+# host: its path rides in notes as ca_file=<path> (see notes_kv) and is sent
+# as the ip_mysql_<type>_ca_file property, the way a Router row's rest_ca= is.
+# JKS/PKCS12 truststores are not used. The ts_dir/ts_type columns stay in the
+# CSV so existing files keep their column positions, and row_validate refuses
+# a non-empty value in either.
+USE_SECURE_VALUES=' disabled required verify_ca verify_identity '
+TS_MSG='are not used: JKS and PKCS12 truststores are not supported. Export the CA certificates to a PEM file on the agent host and put ca_file=<path> in notes'
+# MySQL Router rows (target_type=ip_mysql_router). use_secure carries the REST
+# TLS mode for a Router: plain HTTP is not offered (Router's [http_server]
+# defaults to ssl=1), and verify_ca / verify_identity need no truststore
+# credential set because the CA file is an instance property. The container (Cluster or ClusterSet) that
+# exposes the Router, and the CA file, ride in notes as tokens (see notes_kv).
+ROUTER_TYPE=ip_mysql_router
+ROUTER_TLS_VALUES=' required verify_ca verify_identity '
+ROUTER_DEFAULT_PORT=8443
+ROUTER_DEFAULT_TLS=required
 
 MODE=""; CSV=""; OUT=""; SOURCE="all"; FORCE=0; DRY_RUN=0; YES=0; TIMEOUT=1200
 AGENT_OVERRIDE=""; LOG=""; PW_ENV="MYSQL_MON_PW"; TSPW_ENV="MYSQL_TS_PW"; USERNAME_DEFAULT=""
-MON_PW=""; TS_PW=""; EMCLI_OUT=""; ROW_PW=""
+MON_PW=""; TS_PW=""; EMCLI_OUT=""; ROW_PW=""; ROW_USER=""
 n_created=0; n_skipped=0; n_updated=0; n_warned=0; n_failed=0
 # CWE-214: real emcli's
 # add_target/modify_target -input_file option substitutes a file's contents
 # for a tag inside -credentials, so the monitoring password never has to
-# appear in argv (confirmed against emcli's own help output). -properties
+# appear in argv (confirmed against emcli's own help output). The username
+# rides the same way, in a second file under a second tag: emcli accepts one
+# -input_file per tag and resolves them only after it has split
+# -credentials on ';' and ':', so a username or password holding either
+# character arrives intact (measured on EM 24ai, 2026-10-30; the same probe found that -separator=credentials and
+# -separator=monitoring_creds are both rejected by add_target, so a file is
+# the only way such a value can travel). -properties
 # has no equivalent option, so the licence key still sits on the command
 # line — see apply_row / build_props. CRED_TMPDIR is created once by
 # mode_apply (ensure_cred_tmpdir, guarded against a second call) before the
 # row loop starts and removed by the EXIT trap as a safety net; each row
-# also removes its own file as soon as its emcli call returns — except under
-# --dry-run, which never writes the file (or the password) to disk at all.
-CRED_TMPDIR=""; CRED_PW_TAG='MYSQL_ONBOARD_PW'
+# also removes its own files as soon as its emcli call returns — except under
+# --dry-run, which never writes the files (or the values) to disk at all.
+CRED_TMPDIR=""; CRED_PW_TAG='MYSQL_ONBOARD_PW'; CRED_USER_TAG='MYSQL_ONBOARD_USER'
 
 # --- functions ---
 usage() {
@@ -50,6 +64,20 @@ Modes (run in this order for a migration: export, apply, verify, associate, reti
   verify     wait for Up + License Active, print a table      --csv FILE [--timeout SECONDS]
   associate  associate the five shipped compliance standards  --csv FILE [--dry-run]
   retire     delete the source targets listed in the CSV      --csv FILE [--yes]
+A target_type=ip_mysql_router row onboards a MySQL Router (see the README):
+host = Router host, port = REST port (default 8443), use_secure = REST TLS mode
+(required, verify_ca, verify_identity; default required), username / password =
+the REST user. notes carries rest_ca=<path> (required for verify_ca and
+verify_identity) and cluster=<name> or clusterset=<name>, the target that
+exposes the Router; apply creates the exposed_by association from it.
+On database, cluster and ClusterSet rows use_secure takes disabled, required,
+verify_ca or verify_identity. verify_ca and verify_identity need ca_file=<path>
+in notes: the path of a PEM CA certificate file on the agent host (sent as
+ip_mysql_<type>_ca_file; a Router row uses rest_ca= instead).
+A database row for a MariaDB server takes flavor=mariadb in notes: apply then
+prints the MariaDB grant (SELECT, PROCESS, BINLOG MONITOR, REPLICA MONITOR; user
+guide 2.4) once per run and, for an Amazon RDS for MariaDB host, warns when
+use_secure is not required (guide 4.4). Nothing is sent to EM for the token.
 Common: --log FILE   --emcli PATH   -h | --help
 Requires an emcli session: run `emcli login -username=<em user>` first.
 
@@ -63,11 +91,11 @@ only want the table.
 The run log (--log, default ./mysql-onboard-<mode>-<time>.log) and export's
 --out file are created owner-only (mode 600): both can hold licence keys.
 
---ts-password-env and the CSV's ts_dir / ts_type columns are reserved, not
-live: the client truststore credential set is deferred in this release, so a
-non-empty value in any of them is refused, as are use_secure=verify_ca and
-use_secure=verify_identity (guide 2.5, 4.1). use_secure takes disabled or
-required.
+--ts-password-env and the CSV's ts_dir / ts_type columns are reserved: JKS and
+PKCS12 truststores are not used, so a non-empty value in any of them is
+refused. Export the CA certificates to a PEM file on the agent host and put
+ca_file=<path> in notes instead (guide 2.5).
+use_secure takes disabled, required, verify_ca or verify_identity.
 U
 }
 # %s, not %b: a die message must print exactly what it was given. %b expanded
@@ -118,11 +146,11 @@ csv_join() { local out="" v first=1; for v in "$@"; do if [ "$first" = 1 ]; then
 # run_emcli <label> <args…>: logs the (redacted) command and (redacted) output, runs it unless --dry-run, captures EMCLI_OUT (unredacted, for callers to parse), returns emcli's rc
 run_emcli() {
   local label="$1"; shift
-  local shown="$EMCLI $*"; shown=$(redact "$shown" "$ROW_PW")
+  local shown="$EMCLI $*"; shown=$(redact "$shown" "$ROW_PW" "${ROW_USER:-}")
   if [ "$DRY_RUN" = 1 ]; then log "DRY-RUN $label: $shown"; EMCLI_OUT=""; return 0; fi
   log "RUN $label: $shown"
   local rc=0; set +e; EMCLI_OUT=$("$EMCLI" "$@" 2>&1); rc=$?; set -e
-  [ -n "$LOG" ] && printf '%s\n' "$(redact "$EMCLI_OUT" "$ROW_PW")" | sed 's/^/    /' >> "$LOG"
+  [ -n "$LOG" ] && printf '%s\n' "$(redact "$EMCLI_OUT" "$ROW_PW" "${ROW_USER:-}")" | sed 's/^/    /' >> "$LOG"
   return $rc
 }
 # run_emcli_ro: read-only call that must run even under --dry-run
@@ -231,17 +259,16 @@ mode_export() {
     # reverts to the shipped default on the new target with nothing said.
     # Informational, so apply does not treat it as unresolved (see row_validate).
     [ "$gtype" = ip_mysql_clusterset ] && [ -n "$(p dr_max_lag)" ] && flag_add "DRLAG: source sets dr_max_lag=$(p dr_max_lag); re-set it on the new target after apply (guide 4.5)"
-    # The source's TLS surface may be
-    # one the shipped plug-in defers. apply rejects those values anyway,
-    # but only at apply time and one row at a time — flagging them at export
-    # puts the decision in the review pass with every other one, and the flag
-    # is refused as unresolved until the operator has actually made it. The
-    # exported values are left as they are: the operator needs to see what the
-    # source did before deciding what to put in their place.
+    # A source that verifies the server certificate, or holds a client
+    # truststore, needs a decision before apply: the truststore does not carry
+    # over, the CA certificates go into one PEM file named by ca_file= in
+    # notes. The flag is refused as unresolved until the operator has done it.
+    # The exported use_secure value is left as it is: the operator needs to
+    # see what the source did.
     tls_deferred=""
-    [[ "$USE_SECURE_DEFERRED" == *" $(p use_secure) "* ]] && tls_deferred="$(p use_secure)/truststore"
+    [[ " verify_ca verify_identity " == *" $(p use_secure) "* ]] && tls_deferred="$(p use_secure)/truststore"
     [ -z "$tls_deferred" ] && [ -n "$(p ts_dir)$(p ts_type)" ] && tls_deferred="a client truststore"
-    [ -n "$tls_deferred" ] && flag_add "TLS: source uses $tls_deferred; not available in this release — set use_secure to required or disabled and clear ts_dir/ts_type (guide 4.1)"
+    [ -n "$tls_deferred" ] && flag_add "TLS: source uses $tls_deferred; export the source truststore CA certificates to a PEM file on the agent host, put ca_file=<path> in notes, clear ts_dir/ts_type, then delete this flag (guide 2.5)"
     [ "${OS[$agent]:-}" = Windows ] && flag_add "AGENT: Windows agent — not supported by ip.em.xmys; set agent_host to a Linux agent; if the target already exists, delete it first"
     [ "${STATUS["$name|$type"]:-Up}" != Up ] && flag_add "STATUS: source target is ${STATUS["$name|$type"]}"
     [[ "$name" =~ ^[A-Za-z0-9\ ._()-]+$ ]] || flag_add "NAME: display name has characters outside [A-Za-z0-9 ._()-]"
@@ -250,38 +277,34 @@ mode_export() {
   done <<<"$targets"
   log "export: $n rows written to $OUT"
 }
-# check_no_emcli_separators <label> <value>: dies — WITHOUT ever echoing
-# <value> — if it holds any of the four characters -properties/-credentials
-# treat as delimiters. Covers inputs row_validate's per-row F[@] loops can
-# never see: --username (USERNAME_DEFAULT) and the monitoring password
-# (MON_PW) are not CSV cells (found because
-# --username silently bypassed the per-row check, and the run-time passwords
-# were checked for ';'/':' only, not '~'/'||'). The truststore password is no
-# longer among them — it is refused outright, the credential set being deferred.
-check_no_emcli_separators() {
-  local label="$1" v="$2"
-  [[ "$v" == *';'* || "$v" == *':'* || "$v" == *'~'* || "$v" == *'||'* ]] && die "$label: emcli credential values cannot contain ';' or ':'; use a different monitoring password or account"
-  return 0
-}
 load_passwords() {
   MON_PW="${!PW_ENV:-}"
   if [ -z "$MON_PW" ]; then
     if [ -t 0 ]; then read -r -s -p "Monitoring password (used for rows with an empty password cell): " MON_PW; echo; else die "no monitoring password: set $PW_ENV (or --password-env VAR), or run interactively"; fi
   fi
-  # The truststore credential set is deferred in the shipped plug-in, so
-  # there is nothing for a truststore password to key. Refuse it here rather
-  # than carry it silently into a -credentials string the OMS will not accept.
+  # Truststores are not used, so there is nothing for a truststore password
+  # to key. Refuse it here rather than carry it silently.
   TS_PW="${!TSPW_ENV:-}"
-  [ -z "$TS_PW" ] || die "\$$TSPW_ENV: truststore passwords are $DEFERRED_MSG"
-  # add_target/modify_target's -credentials option has no -separator override
-  # on real emcli (confirmed on EM 24ai: "-separator=credentials" is
-  # rejected outright, and
-  # -separator=properties does not extend to -credentials) — it always uses
-  # the default ";"/":" delimiters, so either of these two run-time inputs
-  # holding a separator character would corrupt every row's -credentials
-  # string the same way an unresolved CSV cell would.
-  check_no_emcli_separators "\$$PW_ENV" "$MON_PW"
-  check_no_emcli_separators "--username" "$USERNAME_DEFAULT"
+  [ -z "$TS_PW" ] || die "\$$TSPW_ENV: truststore passwords $TS_MSG"
+  # No delimiter check on $MON_PW or --username: neither value ever enters
+  # the -credentials string (see build_creds / apply_row), so emcli's ';'
+  # and ':' delimiters, and the '~'/'||' ones -properties uses, are all
+  # legal in them. The refusal that used to sit here was lifted once
+  # -input_file was measured to resolve after the split.
+  # The one thing a value may not hold is a tag name: emcli replaces the
+  # tag text inside -credentials with the file's content, and whether it
+  # rescans after the first substitution is unmeasured — a username equal
+  # to the password's tag could end up holding the password (found in a
+  # security review). Refused here and in row_validate, never echoed.
+  check_no_tag_literal "\$$PW_ENV" "$MON_PW"
+  check_no_tag_literal "--username" "$USERNAME_DEFAULT"
+  return 0
+}
+# check_no_tag_literal <label> <value>: dies — without echoing <value> — if
+# it contains either -input_file tag name (see load_passwords for why).
+check_no_tag_literal() {
+  local label="$1" v="$2"
+  [[ "$v" == *"$CRED_PW_TAG"* || "$v" == *"$CRED_USER_TAG"* ]] && die "$label: a credential value cannot contain the tag name $CRED_USER_TAG or $CRED_PW_TAG"
   return 0
 }
 # csv_has_secret_cells <file>: true if any row carries a password or a licence
@@ -300,63 +323,211 @@ csv_has_secret_cells() {
   [ -n "$SECRET_KINDS" ]
 }
 check_csv_perms() { if csv_has_secret_cells "$1"; then local m; m=$(stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"); [ "${m: -2}" = "00" ] || die "$1 holds $SECRET_KINDS cells but is readable by group/other (mode $m): run chmod 600 $1"; fi; }
+# notes_kv <key>: reads the notes cell as ';'-separated tokens (free text is
+# fine around them) and reports the <key>=<value> tokens: NOTES_KV_N is how
+# many there are, NOTES_KV_VAL the value of the first (surrounding blanks
+# trimmed). 'cluster' does not match a 'clusterset=' token: the '=' is part of
+# the key.
+notes_kv() {
+  local key="$1" tok; local -a toks=()
+  NOTES_KV_N=0; NOTES_KV_VAL=""
+  IFS=';' read -r -a toks <<<"${F[$C_NOTES]}" || true
+  for tok in ${toks[@]+"${toks[@]}"}; do
+    tok="${tok#"${tok%%[![:space:]]*}"}"; tok="${tok%"${tok##*[![:space:]]}"}"
+    [[ "$tok" == "$key="* ]] || continue
+    NOTES_KV_N=$((NOTES_KV_N+1))
+    [ "$NOTES_KV_N" = 1 ] && NOTES_KV_VAL="${tok#"$key="}"
+  done
+  return 0
+}
+# router_container: sets ROUTER_CONT_TYPE / ROUTER_CONT_NAME from the notes
+# tokens clusterset=<name> or cluster=<name> (the target that is exposed_by the
+# Router); ROUTER_CONT_N is the number of container tokens found, so the
+# caller can tell none from two.
+router_container() {
+  local n=0
+  ROUTER_CONT_TYPE=""; ROUTER_CONT_NAME=""
+  notes_kv cluster;    n=$((n+NOTES_KV_N)); [ "$NOTES_KV_N" -gt 0 ] && { ROUTER_CONT_TYPE=ip_mysql_cluster;    ROUTER_CONT_NAME="$NOTES_KV_VAL"; }
+  notes_kv clusterset; n=$((n+NOTES_KV_N)); [ "$NOTES_KV_N" -gt 0 ] && { ROUTER_CONT_TYPE=ip_mysql_clusterset; ROUTER_CONT_NAME="$NOTES_KV_VAL"; }
+  ROUTER_CONT_N=$n
+  return 0
+}
+# row_validate_router <where>: the Router-specific checks (appends to
+# VALIDATION_ERRS). The generic checks in row_validate (agent, username,
+# ts_* cells, notes flags, tag names, separators) still run as well.
+row_validate_router() {
+  local where="$1" v="${F[$C_SECURE]}" port="${F[$C_PORT]}" ca
+  [ -n "${F[$C_HOST]}" ] || VALIDATION_ERRS+="  $where: host (the Router host) is required"$'\n'
+  [[ "${F[$C_HOST]}" != *,* ]] || VALIDATION_ERRS+="  $where: a Router row takes one host, not a list"$'\n'
+  # The collector accepts a host name, an IPv4 address or a bracketed IPv6 literal, and nothing else.
+  if [ -n "${F[$C_HOST]}" ] && [[ "${F[$C_HOST]}" != *,* ]] && ! [[ "${F[$C_HOST]}" =~ ^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])$ ]]; then
+    VALIDATION_ERRS+="  $where: host '${F[$C_HOST]}' is not a host name, an IPv4 address or a bracketed IPv6 address"$'\n'
+  fi
+  if [ -n "$port" ]; then
+    { [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } || VALIDATION_ERRS+="  $where: port '$port' is not a REST port number (1 to 65535)"$'\n'
+  fi
+  [ -z "${F[$C_SOCKET]}" ] || VALIDATION_ERRS+="  $where: socket must be empty on a Router row (a Router is reached over its REST port)"$'\n'
+  [ -z "${F[$C_KRB]}" ] || VALIDATION_ERRS+="  $where: kerberos_config must be empty on a Router row (REST uses a user name and password)"$'\n'
+  [ -z "$v" ] || [[ "$ROUTER_TLS_VALUES" == *" $v "* ]] || VALIDATION_ERRS+="  $where: use_secure '$v' must be one of${ROUTER_TLS_VALUES% } on a Router row (it sets the REST TLS mode; plain HTTP is not offered)"$'\n'
+  notes_kv rest_ca; ca="$NOTES_KV_VAL"
+  [ "$NOTES_KV_N" -le 1 ] || VALIDATION_ERRS+="  $where: notes holds more than one rest_ca= token"$'\n'
+  [ -z "$ca" ] || [[ "$ca" == /* ]] || VALIDATION_ERRS+="  $where: rest_ca '$ca' must be an absolute path on the agent host"$'\n'
+  if [ -z "$ca" ] && { [ "$v" = verify_ca ] || [ "$v" = verify_identity ]; }; then
+    VALIDATION_ERRS+="  $where: use_secure '$v' needs the CA file: put rest_ca=<path on the agent host> in notes"$'\n'
+  fi
+  [ -z "$ca" ] || [ "$v" = verify_ca ] || [ "$v" = verify_identity ] || log "WARN $where: rest_ca is set but use_secure is '${v:-$ROUTER_DEFAULT_TLS}'; the CA file is used by verify_ca and verify_identity only"
+  router_container
+  if [ "$ROUTER_CONT_N" = 0 ]; then
+    VALIDATION_ERRS+="  $where: notes must name the Cluster or ClusterSet that exposes this Router: cluster=<name> or clusterset=<name>"$'\n'
+  elif [ "$ROUTER_CONT_N" -gt 1 ]; then
+    VALIDATION_ERRS+="  $where: notes names more than one container (cluster= / clusterset=); a Router row takes exactly one"$'\n'
+  elif [ -z "$ROUTER_CONT_NAME" ] || [[ "$ROUTER_CONT_NAME" == *:* ]]; then
+    VALIDATION_ERRS+="  $where: the cluster= / clusterset= name is empty or contains ':'"$'\n'
+  fi
+  [[ "${F[$C_NEW_NAME]}" != *:* ]] || VALIDATION_ERRS+="  $where: new_name contains ':' (emcli create_assoc reads name:type, so a Router target name cannot hold one)"$'\n'
+  [ -z "${F[$C_LIC]}" ] || log "WARN $where: license_key is ignored on a Router row (a Router is not licensed) and is not sent to EM"
+  return 0
+}
+# row_validate_ca_file <where> <use_secure>: the ca_file= checks for a database,
+# cluster or ClusterSet row (appends to VALIDATION_ERRS). Same rules as the
+# Router's rest_ca=: absolute path, one token, required by the two verifying modes.
+row_validate_ca_file() {
+  local where="$1" v="$2" ca
+  notes_kv ca_file; ca="$NOTES_KV_VAL"
+  [ "$NOTES_KV_N" -le 1 ] || VALIDATION_ERRS+="  $where: notes holds more than one ca_file= token"$'\n'
+  [ -z "$ca" ] || [[ "$ca" == /* ]] || VALIDATION_ERRS+="  $where: ca_file '$ca' must be an absolute path on the agent host"$'\n'
+  if [ -z "$ca" ] && { [ "$v" = verify_ca ] || [ "$v" = verify_identity ]; }; then
+    VALIDATION_ERRS+="  $where: use_secure '$v' needs the CA file: put ca_file=<path on the agent host> in notes"$'\n'
+  fi
+  [ -z "$ca" ] || [ "$v" = verify_ca ] || [ "$v" = verify_identity ] || log "WARN $where: ca_file is set but use_secure is '${v:-empty}'; the CA file is used by verify_ca and verify_identity only"
+  return 0
+}
+# MariaDB rows. notes carries flavor=mariadb (or flavor=mysql, the default) on a
+# database row; the token is read by this tool only and is never sent to EM
+# (the target reports its own flavor as InstanceInfo.flavor once it collects).
+# A row without the token takes none of these paths, so a MySQL CSV behaves as it
+# always did.
+MARIADB_GRANT="GRANT SELECT, PROCESS, BINLOG MONITOR, REPLICA MONITOR ON *.* TO '<monitoring user>'@'<host>';"
+MARIADB_GRANT_SHOWN=0
+# row_validate_flavor <where>: the flavor= checks (appends to VALIDATION_ERRS)
+row_validate_flavor() {
+  local where="$1" f
+  notes_kv flavor; f="${NOTES_KV_VAL,,}"
+  [ "$NOTES_KV_N" -gt 0 ] || return 0
+  [ "$NOTES_KV_N" -le 1 ] || VALIDATION_ERRS+="  $where: notes holds more than one flavor= token"$'\n'
+  case "$f" in mysql|mariadb) ;; *) VALIDATION_ERRS+="  $where: flavor '$f' must be mysql or mariadb"$'\n';; esac
+  [ "${F[$C_TYPE]}" = ip_mysql_database ] || VALIDATION_ERRS+="  $where: flavor= applies to database rows only"$'\n'
+  return 0
+}
+# mariadb_row_notes <name>: for a flavor=mariadb database row, prints the grant
+# (once per run) and the RDS for MariaDB TLS warning. Reads F[]; sends nothing.
+mariadb_row_notes() {
+  local name="$1" host="${F[$C_HOST]}" tls="${F[$C_SECURE]}"
+  [ "${F[$C_TYPE]}" = ip_mysql_database ] || return 0
+  notes_kv flavor; [ "${NOTES_KV_VAL,,}" = mariadb ] || return 0
+  if [ "$MARIADB_GRANT_SHOWN" = 0 ]; then
+    MARIADB_GRANT_SHOWN=1
+    log "NOTE MariaDB: the monitoring account needs these privileges (user guide 2.4). REPLICATION CLIENT is only an alias of BINLOG MONITOR on MariaDB and does not cover SHOW REPLICA STATUS; SLAVE MONITOR is the older name of REPLICA MONITOR."
+    log "NOTE MariaDB: $MARIADB_GRANT"
+  fi
+  if [[ "${host,,}" =~ \.rds\.amazonaws\.com\.?$ ]]; then
+    case "$tls" in
+      required|verify_ca|verify_identity) log "NOTE $name: Amazon RDS for MariaDB sets require_secure_transport=ON; use_secure=$tls matches (guide 4.4)" ;;
+      *) log "WARN $name: Amazon RDS for MariaDB sets require_secure_transport=ON by default, so use_secure '${tls:-empty}' leaves the target Down; set use_secure to required (guide 4.4)" ;;
+    esac
+  fi
+  return 0
+}
 # row_validate: appends problems to VALIDATION_ERRS (one per line) for the current F[]
 row_validate() {
   local where="line $ROW_LINE (${F[$C_NEW_NAME]:-?})" v
   [ -n "${F[$C_NEW_NAME]}" ] || VALIDATION_ERRS+="  $where: new_name is empty"$'\n'
-  case "${F[$C_TYPE]}" in ip_mysql_database|ip_mysql_cluster|ip_mysql_clusterset) ;; *) VALIDATION_ERRS+="  $where: target_type '${F[$C_TYPE]}' is not ip_mysql_database/cluster/clusterset"$'\n';; esac
+  case "${F[$C_TYPE]}" in ip_mysql_database|ip_mysql_cluster|ip_mysql_clusterset|ip_mysql_router) ;; *) VALIDATION_ERRS+="  $where: target_type '${F[$C_TYPE]}' is not ip_mysql_database/cluster/clusterset/router"$'\n';; esac
   [ -n "${F[$C_AGENT]}$AGENT_OVERRIDE" ] || VALIDATION_ERRS+="  $where: agent_host is empty (or pass --agent)"$'\n'
   v="${F[$C_SECURE]}"
-  if [[ "$USE_SECURE_DEFERRED" == *" $v "* ]]; then VALIDATION_ERRS+="  $where: use_secure '$v' is $DEFERRED_MSG"$'\n'
-  else [ -z "$v" ] || [[ "$USE_SECURE_VALUES" == *" $v "* ]] || VALIDATION_ERRS+="  $where: use_secure '$v' must be one of${USE_SECURE_VALUES% }"$'\n'; fi
-  # The ts_* columns are reserved for the release that ships the
-  # truststore credential set. A value in one today would be dropped in
-  # silence by build_creds, so say so instead.
-  [ -n "${F[$C_TSDIR]}${F[$C_TSTYPE]}" ] && VALIDATION_ERRS+="  $where: ts_dir/ts_type are $DEFERRED_MSG"$'\n'
-  [ -n "${F[$C_SOCKET]}" ] && [ -n "${F[$C_HOST]}" ] && VALIDATION_ERRS+="  $where: socket is set, so host must be empty"$'\n'
-  [ -n "${F[$C_SOCKET]}${F[$C_HOST]}" ] || VALIDATION_ERRS+="  $where: host (or socket) is required"$'\n'
+  if [ "${F[$C_TYPE]}" = "$ROUTER_TYPE" ]; then
+    row_validate_router "$where"
+  else
+    [ -z "$v" ] || [[ "$USE_SECURE_VALUES" == *" $v "* ]] || VALIDATION_ERRS+="  $where: use_secure '$v' must be one of${USE_SECURE_VALUES% }"$'\n'
+    row_validate_ca_file "$where" "$v"
+  fi
+  # The ts_* columns stay in the CSV for column positions only; a value in
+  # one would be dropped in silence by build_creds, so say what to do instead.
+  [ -n "${F[$C_TSDIR]}${F[$C_TSTYPE]}" ] && VALIDATION_ERRS+="  $where: ts_dir/ts_type $TS_MSG"$'\n'
+  row_validate_flavor "$where"
+  if [ "${F[$C_TYPE]}" != "$ROUTER_TYPE" ]; then
+    [ -n "${F[$C_SOCKET]}" ] && [ -n "${F[$C_HOST]}" ] && VALIDATION_ERRS+="  $where: socket is set, so host must be empty"$'\n'
+    [ -n "${F[$C_SOCKET]}${F[$C_HOST]}" ] || VALIDATION_ERRS+="  $where: host (or socket) is required"$'\n'
+  fi
   for v in KERBEROS: LICENSE: AGENT: TLS:; do [[ "${F[$C_NOTES]}" == *"$v"* ]] && VALIDATION_ERRS+="  $where: unresolved $v flag in notes — fix the row and delete the flag"$'\n'; done
   [ -n "${F[$C_USER]}$USERNAME_DEFAULT" ] || VALIDATION_ERRS+="  $where: username is empty (or pass --username)"$'\n'
   # a licence key is an ip_mysql_database property (build_props emits it for
   # that type alone), so a key on a cluster/ClusterSet row is a mistake worth
   # naming rather than a cell to drop in silence
-  [ "${F[$C_TYPE]}" != ip_mysql_database ] && [ -n "${F[$C_LIC]}" ] && VALIDATION_ERRS+="  $where: license keys apply to database targets only"$'\n'
+  # (a Router row is the exception: it is not licensed, so a key there is
+  # ignored with a warning and never sent, see row_validate_router)
+  [ "${F[$C_TYPE]}" != ip_mysql_database ] && [ "${F[$C_TYPE]}" != "$ROUTER_TYPE" ] && [ -n "${F[$C_LIC]}" ] && VALIDATION_ERRS+="  $where: license keys apply to database targets only"$'\n'
   # ... and a database row with no key is legal but nearly always an
   # oversight: the target is created and then collects nothing but License and
   # Response. A warning, not a refusal — a licence can be set later.
   [ "${F[$C_TYPE]}" = ip_mysql_database ] && [ -z "${F[$C_LIC]}" ] && log "WARN $where: no license key — only License/Response will collect until one is set"
-  for v in "${F[@]}"; do [[ "$v" == *'~'* || "$v" == *'||'* ]] && { VALIDATION_ERRS+="  $where: a value contains '~' or '||', the emcli separators"$'\n'; break; }; done
-  # -credentials always uses emcli's default ";"/":" delimiters (see
-  # load_passwords for why); username/password/ts_dir/ts_type feed that
-  # string, so any of the four holding ';' or ':' would corrupt it the same
-  # way a '~' or '||' would corrupt -properties.
-  for v in "${F[$C_USER]}" "${F[$C_PW]}" "${F[$C_TSDIR]}" "${F[$C_TSTYPE]}"; do [[ "$v" == *';'* || "$v" == *':'* ]] && { VALIDATION_ERRS+="  $where: username/password/ts_dir/ts_type contains ';' or ':' — -credentials has no separator override on real emcli"$'\n'; break; }; done
+  # '~' and '||' are the separators this tool hands -properties, so the six
+  # cells build_props reads cannot hold them. No other cell is checked: the
+  # username and password never reach -properties or the -credentials
+  # string (each travels through its own -input_file, see build_creds),
+  # and a '~' is an ordinary MySQL password character; new_name, notes
+  # and the rest are not sent as properties at all. ts_dir/ts_type are
+  # refused above whenever they are non-empty. The CA path (rest_ca= on a
+  # Router row, ca_file= on the others) is a property value, so it is checked.
+  if [ "${F[$C_TYPE]}" = "$ROUTER_TYPE" ]; then notes_kv rest_ca; else notes_kv ca_file; fi
+  for v in "${F[$C_HOST]}" "${F[$C_PORT]}" "${F[$C_SOCKET]}" "${F[$C_SECURE]}" "${F[$C_KRB]}" "${F[$C_LIC]}" "$NOTES_KV_VAL"; do
+    [[ "$v" == *'~'* || "$v" == *'||'* ]] && { VALIDATION_ERRS+="  $where: a value contains '~' or '||', the emcli separators"$'\n'; break; }
+  done
+  # The two credential cells may hold anything except a tag name (see
+  # load_passwords). The message names the cell, never its content.
+  for v in "${F[$C_USER]}" "${F[$C_PW]}"; do
+    [[ "$v" == *"$CRED_PW_TAG"* || "$v" == *"$CRED_USER_TAG"* ]] && { VALIDATION_ERRS+="  $where: username/password contains the tag name $CRED_USER_TAG or $CRED_PW_TAG"$'\n'; break; }
+  done
   return 0
 }
 # build_props / build_creds read F[] -> PROPS_STR / CREDS_STR (k~v||k~v); ROW_PW holds the secret used
 build_props() {
   local p="${F[$C_TYPE]}_" out=""
   add() { [ -n "$2" ] && out+="${out:+||}$p$1~$2"; return 0; }
-  add host "${F[$C_HOST]}"; add port "${F[$C_PORT]}"; add socket "${F[$C_SOCKET]}"; add use_secure "${F[$C_SECURE]}"; add kerberos_config "${F[$C_KRB]}"
+  if [ "${F[$C_TYPE]}" = "$ROUTER_TYPE" ]; then
+    # Router: host, REST port and REST TLS mode are always sent (the defaults
+    # are applied here, not left to the OMS); the CA file only when the notes
+    # carry rest_ca=. No license, socket or kerberos_config property exists
+    # on this type.
+    notes_kv rest_ca
+    add host "${F[$C_HOST]}"; add rest_port "${F[$C_PORT]:-$ROUTER_DEFAULT_PORT}"; add rest_tls "${F[$C_SECURE]:-$ROUTER_DEFAULT_TLS}"; add rest_ca "$NOTES_KV_VAL"
+    PROPS_STR="$out"
+    return 0
+  fi
+  # ca_file comes from the ca_file= notes token and follows use_secure.
+  notes_kv ca_file
+  add host "${F[$C_HOST]}"; add port "${F[$C_PORT]}"; add socket "${F[$C_SOCKET]}"; add use_secure "${F[$C_SECURE]}"; add ca_file "$NOTES_KV_VAL"; add kerberos_config "${F[$C_KRB]}"
   [ "${F[$C_TYPE]}" = ip_mysql_database ] && add license "${F[$C_LIC]}"
   PROPS_STR="$out"
 }
 build_creds() {
   # ";"/":" — not "||"/"~" — deliberately: add_target/modify_target's
-  # -credentials has no -separator override on real emcli (see
-  # load_passwords / row_validate), so it always takes the tool's default
-  # delimiters; row_validate refuses any of these four fields holding
-  # either character before we ever get here.
-  # No ts_dir/ts_type/ts_pass. The credential set they belong to is
-  # deferred in the shipped plug-in, row_validate refuses the cells, and
-  # emitting them here would key credentials the OMS has no table for.
-  # CWE-214: the password itself does NOT go into CREDS_STR —
-  # $CRED_PW_TAG stands in for it, and apply_row resolves the tag through
-  # -input_file so the value never reaches argv. ROW_PW is still set (redact()
-  # uses it to scrub the tag's value out of anything emcli echoes back).
+  # -credentials has no -separator override on real emcli (24ai rejects
+  # -separator=credentials and -separator=monitoring_creds alike), so it
+  # always takes the tool's default delimiters. That is harmless, because
+  # the string below never holds a value: both halves are tags.
+  # No ts_dir/ts_type/ts_pass. Truststores are not used (the CA comes from
+  # ca_file= in notes), and row_validate refuses the cells.
+  # CWE-214: neither the username nor the
+  # password goes into CREDS_STR — $CRED_USER_TAG and $CRED_PW_TAG stand in
+  # for them, and apply_row resolves each tag through its own -input_file,
+  # so neither value reaches argv and neither meets emcli's ';'/':' split.
+  # ROW_PW is still set (redact() uses it to scrub the password out of
+  # anything emcli echoes back); ROW_USER is what the username file holds.
   local p="${F[$C_TYPE]}_" out=""
   ROW_PW="${F[$C_PW]:-$MON_PW}"
-  out="${p}username:${F[$C_USER]:-$USERNAME_DEFAULT};${p}password:$CRED_PW_TAG"
+  ROW_USER="${F[$C_USER]:-$USERNAME_DEFAULT}"
+  out="${p}username:$CRED_USER_TAG;${p}password:$CRED_PW_TAG"
   CREDS_STR="$out"
 }
 # ensure_cred_tmpdir: creates the private (mode 700) temp dir once and
@@ -389,45 +560,86 @@ cred_tmpfile() {
   [ -n "$CRED_TMPDIR" ] || { echo "cred_tmpfile: CRED_TMPDIR is not set (ensure_cred_tmpdir was not called)" >&2; return 1; }
   mktemp "$CRED_TMPDIR/cred.XXXXXX"
 }
+# write_cred_file <value>: a fresh cred_tmpfile holding exactly <value>;
+# prints its path. On any failure nothing is left behind and it returns 1.
+write_cred_file() {
+  local f
+  f=$(cred_tmpfile) || return 1
+  printf '%s' "$1" > "$f" || { rm -f "$f" 2>/dev/null; return 1; }
+  printf '%s' "$f"
+}
 apply_row() {
-  local name="${F[$C_NEW_NAME]}" type="${F[$C_TYPE]}" agent="${AGENT_OVERRIDE:-${F[$C_AGENT]}}" rc=0 credfile
+  local name="${F[$C_NEW_NAME]}" type="${F[$C_TYPE]}" agent="${AGENT_OVERRIDE:-${F[$C_AGENT]}}" rc=0 credfile="" userfile=""
+  mariadb_row_notes "$name"
   build_props; build_creds
   # properties=|| / ~ only: -credentials has no separator override on real
   # emcli (confirmed on EM 24ai — "-separator=credentials" is
   # rejected outright with "not an option name registered to allow
-  # specifying separators"), so passing one for it fails add_target/
-  # modify_target before any name-value pair is even parsed.
+  # specifying separators", and "-separator=monitoring_creds", which the
+  # same help text documents, draws the identical rejection; EM 24ai,
+  # 2026-09-07 and 2026-10-30), so passing one for it fails add_target/
+  # modify_target before any name-value pair is even parsed. None is
+  # needed: see build_creds.
   local sep=(-separator='properties=||' -subseparator='properties=~')
-  # CWE-214: the password lives in this file, not in argv — see
-  # the CRED_TMPDIR / cred_tmpfile comments. -properties (PROPS_STR, which
-  # carries the licence key for a database row) has no such option on real
-  # emcli and stays on the command line unchanged.
-  # Under --dry-run the file is never created and the password is never
+  # CWE-214: the username and the password live in these two files, not in
+  # argv — see the CRED_TMPDIR / cred_tmpfile comments. -properties
+  # (PROPS_STR, which carries the licence key for a database row) has no
+  # such option on real emcli and stays on the command line unchanged.
+  # Under --dry-run the files are never created and the values are never
   # written to disk (review finding: --dry-run is the rehearsal
   # operators are told to run first, and used to write the real password to
-  # a temp file even though it never calls emcli) — credfile is a plausible,
-  # never-created path (mktemp -u) so the logged command line reads the same
-  # either way, without the write.
+  # a temp file even though it never calls emcli) — both paths are
+  # plausible, never-created ones (mktemp -u) so the logged command line
+  # reads the same either way, without the write.
+  # cred_fail: one exit for every way the files can fail — the row counts
+  # as failed, nothing is left on disk, and the row loop continues (a
+  # transient /tmp failure must not die() out of a 200-row apply). The rm
+  # is guarded: set -e is live in here, and `rm -f ''` is only harmless on
+  # some rm implementations. Reads apply_row's locals (name, credfile,
+  # userfile) through bash's dynamic scoping — keep it defined in here.
+  cred_fail() {
+    if [ -n "$credfile" ]; then rm -f "$credfile" 2>/dev/null || true; fi
+    if [ -n "$userfile" ]; then rm -f "$userfile" 2>/dev/null || true; fi
+    log "FAIL $name: $1"; n_failed=$((n_failed+1)); ROW_PW=""; ROW_USER=""
+  }
   if [ "$DRY_RUN" = 0 ]; then
-    credfile=$(cred_tmpfile) || { log "FAIL $name: cannot create a temp credential file"; n_failed=$((n_failed+1)); ROW_PW=""; return 0; }
-    printf '%s' "$ROW_PW" > "$credfile" || { rm -f "$credfile" 2>/dev/null; log "FAIL $name: cannot write temp credential file"; n_failed=$((n_failed+1)); ROW_PW=""; return 0; }
+    credfile=$(write_cred_file "$ROW_PW") || { cred_fail "cannot create or write the password temp file"; return 0; }
+    userfile=$(write_cred_file "$ROW_USER") || { cred_fail "cannot create or write the username temp file"; return 0; }
   else
-    credfile=$(mktemp -u "$CRED_TMPDIR/cred.XXXXXX")
+    credfile=$(mktemp -u "$CRED_TMPDIR/cred.XXXXXX"); userfile=$(mktemp -u "$CRED_TMPDIR/cred.XXXXXX")
   fi
-  local infile=(-input_file="${CRED_PW_TAG}:${credfile}")
+  local infile=(-input_file="${CRED_USER_TAG}:${userfile}" -input_file="${CRED_PW_TAG}:${credfile}")
   run_emcli "add $name" add_target -name="$name" -type="$type" -host="$agent" -properties="$PROPS_STR" -credentials="$CREDS_STR" "${sep[@]}" "${infile[@]}" || rc=$?
+  local tgt_ok=0
   if [ "$rc" = 0 ]; then
-    log "OK   $name: created"; n_created=$((n_created+1))
+    log "OK   $name: created"; n_created=$((n_created+1)); tgt_ok=1
   elif [[ "$EMCLI_OUT" == *"already exists"* ]]; then
     rc=0; run_emcli "modify $name" modify_target -name="$name" -type="$type" -properties="$PROPS_STR" -credentials="$CREDS_STR" "${sep[@]}" "${infile[@]}" -on_agent || rc=$?
-    if [ "$rc" = 0 ]; then log "OK   $name: exists, properties re-pushed (-on_agent)"; n_updated=$((n_updated+1)); else log "FAIL $name: modify_target rc=$rc: $(redact "$EMCLI_OUT" "$ROW_PW")"; n_failed=$((n_failed+1)); fi
+    if [ "$rc" = 0 ]; then log "OK   $name: exists, properties re-pushed (-on_agent)"; n_updated=$((n_updated+1)); tgt_ok=1; else log "FAIL $name: modify_target rc=$rc: $(redact "$EMCLI_OUT" "$ROW_PW" "${ROW_USER:-}")"; n_failed=$((n_failed+1)); fi
   elif [[ "$EMCLI_OUT" == *"Dynamic Category property error"* ]]; then
-    log "WARN $name: created; dynamic properties resolve on first collection"; n_created=$((n_created+1)); n_warned=$((n_warned+1))
+    log "WARN $name: created; dynamic properties resolve on first collection"; n_created=$((n_created+1)); n_warned=$((n_warned+1)); tgt_ok=1
   else
-    log "FAIL $name: add_target rc=$rc: $(redact "$EMCLI_OUT" "$ROW_PW")"; n_failed=$((n_failed+1))
+    log "FAIL $name: add_target rc=$rc: $(redact "$EMCLI_OUT" "$ROW_PW" "${ROW_USER:-}")"; n_failed=$((n_failed+1))
   fi
-  [ "$DRY_RUN" = 0 ] && rm -f "$credfile"
-  ROW_PW=""
+  [ "$DRY_RUN" = 0 ] && rm -f "$credfile" "$userfile"
+  ROW_PW=""; ROW_USER=""
+  # A Router is exposed_by its Cluster or ClusterSet. The association is made
+  # after the target exists (created, or already there and re-pushed), and
+  # again on every re-run, so it also restores the instance a target recreate
+  # drops. A failed target gets no association attempt.
+  if [ "$type" = "$ROUTER_TYPE" ] && [ "$tgt_ok" = 1 ]; then assoc_router "$name"; fi
+  return 0
+}
+# assoc_router <router target name>: emcli create_assoc exposed_by, source =
+# the Cluster / ClusterSet named in notes, destination = the Router. An
+# association that already exists is a skip, not a failure. Reads F[].
+assoc_router() {
+  local router="$1" rc=0
+  router_container
+  run_emcli "associate $ROUTER_CONT_NAME exposed_by $router" create_assoc -assoc_type=exposed_by -source="$ROUTER_CONT_NAME:$ROUTER_CONT_TYPE" -dest="$router:$ROUTER_TYPE" || rc=$?
+  if [ "$rc" = 0 ]; then log "OK   $router: $ROUTER_CONT_NAME exposed_by $router"; n_created=$((n_created+1))
+  elif [[ "$EMCLI_OUT" == *"already exists"* ]]; then log "SKIP $router: association from $ROUTER_CONT_NAME already exists"; n_skipped=$((n_skipped+1))
+  else log "FAIL $router: create_assoc from $ROUTER_CONT_NAME rc=$rc: $(redact "$EMCLI_OUT")"; n_failed=$((n_failed+1)); fi
   return 0
 }
 mode_apply() {
@@ -473,7 +685,23 @@ license_status() {
   # VERDICT column stays FAIL — a genuinely licensed target never passes.
   # The hand-written hermetic fixture (license.txt) has no such padding, so
   # this never showed up under `make test-onboard`.
-  printf '%s\n' "$EMCLI_OUT" | awk '/ status +Status +/ { sub(/.* status +Status +[0-9-]+ [0-9:]+ +/, ""); sub(/[ \t]+$/, ""); print; exit }'
+  # Lab defect (EM 24ai with the GA 24.1.10.0.0 plug-in, 2026-10-30, found in
+  # lab testing): the column LABEL is not stable — the pre-GA label pass changed
+  # it from "Status" to "Status (Active | Expired | Invalid Signature |
+  # ...)", and a parse that expected the timestamp right after "Status"
+  # printed the whole row as the licence value, so verify reported FAIL on
+  # every licensed target until its timeout. Parse by FIELD: the pretty
+  # table pads its eight columns with two or more spaces, so split on runs
+  # of two, select the row whose Metric Column Name (field 5, pinned by
+  # the metric metadata) is "status", and take the Value (field 8). No
+  # label text is involved. Anything that does not parse — a row that was
+  # never collected (blank Last Collection Time, seven fields), a target
+  # name with a double space shifting the fields, no status row at all —
+  # prints the sentinel "unparsed", so verify_row FAILs at once and
+  # visibly instead of at its timeout with a row-shaped value. (A code
+  # review asked for both.) get_metric_data accepts
+  # neither -script nor -format, so the pretty table is the only shape.
+  printf '%s\n' "$EMCLI_OUT" | awk -F'  +' '$5 == "status" { v = (NF >= 8) ? $8 : ""; sub(/[ \t]+$/, "", v); print (v == "" ? "unparsed" : v); f = 1; exit } END { if (!f) print "unparsed" }'
 }
 verify_row() {
   local name="${F[$C_NEW_NAME]}" type="${F[$C_TYPE]}" st="" lic="-" t0 waited=0 verdict=FAIL remaining

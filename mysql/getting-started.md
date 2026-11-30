@@ -25,13 +25,13 @@ Have these to hand:
 
 | What | Notes |
 |---|---|
-| The OPAR that matches your EM line | `24.1.10.0.0` for Enterprise Manager 24ai, `13.5.10.0.0` for 13.5. They are not interchangeable: EM refuses the other one at import with `Incompatible version` |
+| The OPAR that matches your EM line | `24.1.12.0.0` for Enterprise Manager 24ai, `13.5.12.0.0` for 13.5. They are not interchangeable: EM refuses the other one at import with `Incompatible version` |
 | The MySQL server's address and port | Default `3306`. A local agent can use the Unix socket instead; see [Prerequisites](prerequisites.md#26-unix-socket-connections) |
-| A monitoring account on that server | `SELECT`, `PROCESS` and `REPLICATION CLIENT`. The exact statements are in [Prerequisites](prerequisites.md#24-the-monitoring-user) |
+| A monitoring account on that server | `SELECT`, `PROCESS` and `REPLICATION CLIENT`. The exact statements are in [Prerequisites](prerequisites.md#24-the-monitoring-user). On MariaDB, `BINLOG MONITOR` and `REPLICA MONITOR` replace `REPLICATION CLIENT` |
 | Your license key | One per licensed MySQL Database target. Cluster and ClusterSet targets are containers and need no key |
 | MySQL Connector/J | One `mysql-connector-j-*.jar` (8.4.0 is the tested version) on each agent host that will monitor MySQL, in the agent's `ip_plugin/xmys/lib` directory, placed before the plug-in is deployed to that agent. The driver is not inside the plug-in. Download, checksum and directory: [Prerequisites](prerequisites.md#29-mysql-connectorj-on-agent-hosts) |
 
-If you plan to monitor an InnoDB ClusterSet, also install MySQL Shell (`mysqlsh`) on the agent host now; see [Prerequisites](prerequisites.md#22-mysql-shell-for-clusterset-targets). Without it, ClusterSet health falls back to a repository rollup that cannot assess DR promotion readiness.
+If you plan to monitor an InnoDB Cluster or an InnoDB ClusterSet, also install MySQL Shell (`mysqlsh`) on the agent host now; see [Prerequisites](prerequisites.md#22-mysql-shell-for-cluster-and-clusterset-targets). Without it, ClusterSet health falls back to a repository rollup that cannot assess DR promotion readiness, and a Cluster target reports its fault tolerance as not assessed.
 
 ## 2. Install the plug-in {#install}
 
@@ -55,7 +55,7 @@ Deploy the agent side in the same maintenance window as the OMS side. Until you 
 
 ## 3. Add your first target {#add-target}
 
-In the console, go to **Setup → Add Target → Add Targets Manually**, click **Add Target Manually**, choose the agent host and the **MySQL Database** type, and fill in the host, port, monitoring credentials and the **License Key**.
+In the console, go to **Setup → Add Target → Add Targets Manually**, click **Add Target Manually**, choose the agent host and the **MySQL Database** type, and fill in the host, port and monitoring credentials. The license key is set afterwards, as a credential (below).
 
 ![The Add Target Manually dialog with the agent host chosen and the Target Type list filtered to the three MySQL types](images/add-target-type.png)
 
@@ -63,9 +63,19 @@ With `emcli`:
 
 ```bash
 emcli add_target -name="<server>" -type=ip_mysql_database -host=<agent host> \
-  -properties="ip_mysql_database_host:<mysql host>;ip_mysql_database_port:3306;ip_mysql_database_license:<key>" \
+  -properties="ip_mysql_database_host:<mysql host>;ip_mysql_database_port:3306" \
   -credentials="ip_mysql_database_username:<user>;ip_mysql_database_password:<password>"
 ```
+
+Then set the license key through its credential set, with the key alone in a file that only you can read (no trailing newline), so it never appears on a command line or in the target's properties:
+
+```bash
+emcli set_monitoring_credential -target_name="<server>" -target_type=ip_mysql_database \
+  -set_name=MySQLDatabaseLicenseMonitoringCreds -cred_type=MySQLDatabaseLicenseCreds \
+  -attributes="MySQLLicenseKey:LICTAG" -input_file="LICTAG:<file holding only the license key>"
+```
+
+In the console the same field, **Plug-in License Key**, is under **Target Setup → Monitoring Configuration**. A target upgraded from an earlier build can keep its key in the old **License Key** property for now; [Targets and properties](targets-and-properties.md#41-target-properties) says how to move it.
 
 `-host` is the agent host, the machine doing the monitoring, while `ip_mysql_database_host` is the MySQL server. They are often different machines, and swapping them is the most common mistake at this step.
 
