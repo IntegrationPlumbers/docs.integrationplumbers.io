@@ -55,7 +55,7 @@ What you get once a target is up:
 - daily configuration snapshots that feed Enterprise Manager's configuration history and comparison;
 - a security and administration posture scored by the MySQL compliance framework the plug-in ships.
 
-Twenty-two thresholds arrive already set, so a freshly added target raises real incidents without any tuning.
+Forty-three thresholds arrive already set ([7.1](alerts-and-thresholds.md#71-default-thresholds)), so a freshly added target raises real incidents without any tuning.
 
 ## 1.2 Target types
 The plug-in adds four target types. Which ones you use depends on how your MySQL estate is built. A standalone estate needs only the first.
