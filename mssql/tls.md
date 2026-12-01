@@ -44,9 +44,9 @@ Verification needs three things on the **agent** host, not the database host:
 2. The truststore type.
 3. The truststore password.
 
-These are held as a credential set on the target, separate from the login credentials. Supply them when you set the target to Verify.
+These are held as a credential set on the target, separate from the login credentials. Supply them when you set the target to Verify. The `emcli` command for the set is under [Before jobs will run](jobs.md#prerequisites); give the real path, type and password in place of `none`.
 
-The name the plug-in expects in the certificate is configurable, which matters when you connect by address but the certificate carries a host name.
+The name the plug-in expects in the certificate is configurable through the target property Server Certificate Hostname Override, which matters when you connect by address but the certificate carries a host name.
 
 ## When verification fails {#failures}
 
