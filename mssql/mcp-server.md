@@ -9,7 +9,7 @@ From Enterprise Manager 24ai RU12 (24.1.0.12), Enterprise Manager ships its own 
 
 This page describes what such a client sees, how to connect one, what to expect from it and where the limits are. It rests on a clean-room evaluation against three SQL Server targets on an RU12 system: six independent AI agents, each given one question, no documentation and no access beyond the MCP server. Nothing here claims more than that evaluation tested.
 
-**In this page:** What a client sees · How to connect · Sample questions · What it cannot do
+**In this page:** What a client sees · How to read a label · How to connect · Sample questions · What it cannot do
 
 ## What a client sees {#what-a-client-sees}
 
@@ -19,9 +19,26 @@ This page describes what such a client sees, how to connect one, what to expect 
 
 **Columns: label, unit and value, nothing else.** The MCP server hands a client each column's display label, its unit and the value. A metric group's description is not passed on, so the plug-in's labels state what their values mean: what 1 means on a flag, the codes of a coded column, the window of an interval column, and how "never" is shown. Time, size and percentage columns also carry a real unit (`seconds`, `KB`, `KB per second`, `hours`, `days` and so on). A plain count or a code shows as `n/a`, because Enterprise Manager has no unit for it, and the label carries the meaning instead.
 
-**Thresholds reach a client through incidents, not metadata.** The plug-in ships [default thresholds](alerts-and-thresholds.md), but the MCP server has no tool that returns a threshold, and a metric group's definition carries no threshold field. A client learns what "bad" looks like for a column when a threshold has fired: the incident text names the metric, the value and the breach. In the evaluation, three of six agents named missing backups as the estate's real problem without being asked about backups.
+**Thresholds reach a client through incidents, not metadata.** The plug-in ships [default thresholds](alerts-and-thresholds.md), but the MCP server has no tool that returns a threshold: `GetMetricGroup` returns no threshold field and no description field, and an incident read through `GetEvent` carries no metric description. A client learns what "bad" looks like for a column when a threshold has fired: the incident text names the metric, the value and the breach. In the evaluation, three of six agents named missing backups as the estate's real problem without being asked about backups.
 
 **Data is what has reached the repository.** A client reads the same uploaded data the console charts read; there is no on-demand collection. A new target reads empty until each group's first collection has run and been uploaded: a minute for availability, up to 24 hours for the daily groups. A new target can read Up for several minutes before its first metric data can be queried.
+
+**Times are not all on one clock.** The Query Store groups report times as UTC seconds since 1970, while Last Execution on the plan-cache query groups is seconds since 1970 on the SQL Server's own clock. Each label says which.
+
+## How to read a label {#labels}
+
+Because the label is where the meaning lives, the labels follow a few fixed wordings:
+
+| Label wording | Meaning |
+| :--- | :--- |
+| `(0/1: 1 = ...)` | A flag. The label says what 1 means; 0 is the opposite. |
+| `(0 = up, 1 = down, ...)` | A coded number. The label lists its codes. |
+| `(ONLINE \| RESTORING \| ...)` | A coded string. A trailing `...` means the list is shortened to fit the console's label length limit. |
+| `(Interval)` | The change since the previous collection. The Interval Length column on the same row says how long that interval actually was, so a late collection is not mistaken for a normal one. |
+| `(per sec for Counter Type 272696576, else raw)` | In the performance-counter groups the meaning of Value depends on Counter Type on the same row: bulk counts are a per-second rate, everything else is as collected. A bulk-count row is blank, not 0, on the first collection after a deploy or an instance restart. |
+| `(blank if <column> = ...)` | How "never" or "not applicable" is shown. The label names the always-filled column that says why the value is blank: a job's run dates are blank if Has Run = 0, and hours since last backup is blank if Never Backed Up = 1. |
+| `-1 = never ...` | A code meaning no run or no reading, never a failure by itself. Days Since Last Backup uses `-1 = never backed up`. |
+| `36500 = no countdown` | On the License metric's Days Remaining, when there is no expiry to count down to; License Status says why. |
 
 ## How to connect {#connect}
 
@@ -64,11 +81,11 @@ What made the answers good: the shipped thresholds firing into readable incident
 - **Read configuration data on RU12.** `GetConfigurationMetricData` returned Unauthorized even as SYSMAN, for this plug-in's three configuration groups and equally for Oracle's own Enterprise Manager repository target, while `ListConfigMetricGroups` listed them. So SQL Server version, edition, product level and collation are not reachable this way on that release. The same values are in the console and through EM CLI.
 - **See thresholds as metadata.** A client sees a threshold only once it has fired.
 - **See metric group descriptions.** They are shown in the console only.
-- **Get a sorted top-N.** The top-query and query-plan groups hold the right 500 rows for their measure, but Enterprise Manager stores metric rows unordered. A client has to read the whole set and sort it.
+- **Get a sorted top-N.** Top Queries by CPU, Top Queries by Executions, Top Queries by Memory Grant, Query Plan Statistics and Top Sessions each hold the right 500 rows for their measure, but Enterprise Manager stores metric rows unordered. A client has to read the whole set and sort it. `emcli get_metric_data` returns all 500 rows in one response; through the REST API or the MCP Server, check whether your client pages the result before assuming you have the whole set to sort.
 - **Tell an unknown number from a zero by the value alone.** A blank numeric value can reach a client as 0. Where that matters the plug-in publishes a companion column, such as CPU Counters Available beside the CPU columns and Commit Position Known beside the availability-group recovery point, and the label of the value says what blank means. Read the companion before trusting a 0.
-- **Tell from an empty group alone why it is empty.** A group whose feature is not set up (an availability group on a standalone instance, for example), one that has not collected yet and one whose collection is failing all read the same.
+- **Tell from an empty group alone why it is empty.** A group whose feature is not set up (an availability group on a standalone instance, for example), one that has not collected yet and one whose collection is failing all read the same. Read the Collector Status metric group to find out: one row per metric group, keyed by group name, with a status word, a reason, the rows the last run returned and the last attempt time. `NOT_CONFIGURED`, `NOT_COLLECTED_YET`, `NO_DATA` and `DISABLED` all mean the empty result is the answer. Only `COLLECTION_ERROR` is a fault, and it is the one status that raises an incident. Find rows by their key, not their position: a row named `_Vocabulary` is a legend that lists the whole status set. The last attempt is UTC seconds since 1970 and is blank, which reaches a client as 0, for a group that has never run. If the agent is down the statuses go stale with it, and the last attempt time shows that. [Troubleshooting](troubleshooting.md#collector-status) has the status table.
 - **Point at the SQL Server host.** `GetTarget.hostName` is the host of the Enterprise Manager agent that monitors the target, which for a remotely monitored instance is not the machine SQL Server runs on. The target's Host property and the HostInfo group describe the SQL Server host.
-- **Query SQL Server directly.** The MCP server's SQL tool reached the Enterprise Manager repository under the connecting user's privileges in the evaluation. Whether it can reach a monitored SQL Server instance was not tested, and this guide makes no claim either way.
+- **Query SQL Server directly.** The MCP server's SQL tool reached the Enterprise Manager repository (its `MGMT$` views) under the connecting user's privileges in the evaluation. Whether it can reach a monitored SQL Server instance was not tested, and this guide makes no claim either way.
 - **Keep target properties private.** The evaluation read target properties back over MCP, so treat every one, the License Key included, as visible to any client that can see the target. The monitoring username and password are [credential properties](credentials.md#applying), held in Enterprise Manager's credential store rather than as target properties; whether a client can read them was not tested.
 
 ## Related

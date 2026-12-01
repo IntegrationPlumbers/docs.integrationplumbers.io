@@ -32,7 +32,7 @@ Every one is read-only metadata visibility. None allows writing data, executing 
 
 Create it once per instance, as a `sysadmin`, then hand the plug-in only the monitoring login. A runnable setup script is available through your support channel; the grants above are the whole of what it does.
 
-If your policy forbids one of the server-scoped grants, the plug-in still runs — the metrics that depended on it return no rows rather than failing, and the corresponding page or column is empty. `VIEW SERVER STATE` is the one that cannot be omitted: nearly every performance surface depends on it.
+Three of the server grants cannot be omitted: `VIEW SERVER STATE`, `VIEW ANY DATABASE` and `VIEW ANY DEFINITION`. Without the first, every group that reads a dynamic management view is empty; without the second, only the login's own database is listed; without the third, the database file, filegroup and composition groups are empty. The [Monitoring Readiness](monitoring-pages.md#monitoring-readiness) page reads Not functional when any of the three is missing. If your policy forbids `CONNECT ANY DATABASE` or one of the two `msdb` roles, the plug-in still runs: the metrics that depended on it return no rows rather than failing, the corresponding page or column is empty, and Monitoring Readiness shows Attention for it.
 
 ## Applying credentials to a target {#applying}
 
@@ -52,7 +52,7 @@ Rotating the password later is the same command again. The target picks it up on
 
 ## Windows Integrated Authentication {#wia}
 
-On a Windows agent, Windows Integrated Authentication is available as an alternative to a SQL login. On Linux the plug-in uses SQL authentication. Kerberos authentication is not supported on either platform.
+On a Windows agent, Windows Integrated Authentication is available as an alternative to a SQL login; set the target property Authentication Mode to `windows` to select it. On Linux the plug-in uses SQL authentication. Kerberos authentication is not supported on either platform.
 
 ## Truststore credentials {#truststore}
 

@@ -34,7 +34,7 @@ Use the build that matches your Enterprise Manager release. The two are not inte
 3. **Apply the credentials to the target afterwards.** They are not passed inline when the target is created; doing so is silently ignored and leaves a target that never collects.
 4. While you are there, set the two job credential sets described in [Jobs](jobs.md). They are not needed for monitoring, but setting them now means console actions work the first time somebody tries one.
 
-Without a valid key, the target still collects, but the `License` metric raises a CRITICAL incident until one is entered — see [Troubleshooting](troubleshooting.md#license).
+Without a valid key, the target still collects, and the Monitoring and License card on the Overview page shows the licence status until one is entered. See [Troubleshooting](troubleshooting.md#license).
 
 Point at the listener rather than a replica if the instance is in an availability group and you want the target to follow the primary.
 

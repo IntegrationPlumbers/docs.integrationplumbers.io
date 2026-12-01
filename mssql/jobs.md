@@ -40,14 +40,30 @@ They are ordinary Enterprise Manager jobs. They can be scheduled, they appear in
 
 Three things must be in place per target. **Monitoring credentials are not enough** — a target that is Up and collecting proves nothing about whether its jobs will run, because jobs use a different credential path entirely.
 
-**1. A host credential on the SQL Server target.** The jobs run through a remote operation on the agent, so they need a host credential — set as a Preferred Credential on the **SQL Server Database target type**, not on the host target type. The set does not exist on the host type, and attempting it there is rejected.
+**1. A host credential on the SQL Server target.** The jobs run through a remote operation on the agent, so they need a host credential — set as a Preferred Credential on the **SQL Server Database target type**, not on the host target type. The set does not exist on the host type, and attempting it there is rejected with "Credential set not found for target type host". The set is named `HostCreds`. In the console it is under Setup, Security, Preferred Credentials, for the SQL Server Database target type. With `emcli`, using a host named credential you already have:
+
+```
+emcli set_preferred_credential -set_name=HostCreds -target_name="<target name>" \
+  -target_type=ip_mssql_database -credential_name=<host named credential> -credential_owner=<owner>
+```
 
 **2. A populated truststore credential set — on every target.** The jobs read the truststore through Enterprise Manager's credential system, and the lookup has to resolve on every target, including targets that do not use one.
 
 - Target verifying a certificate: enter the real path, type and password.
 - Every other target: enter the literal value `none` in all three fields. The plug-in reads a truststore path of `none` as "no client truststore".
 
-A job against a target whose truststore set is empty fails with an unresolved credential reference. Set the `none` values during target onboarding and this never comes up.
+With `emcli`, for a target with no truststore:
+
+```
+emcli set_monitoring_credential -target_name="<target name>" -target_type=ip_mssql_database \
+  -set_name=SQLServerTruststoreMonitoringCreds -cred_type=SQLServerTruststoreCreds \
+  -attributes="SQLServerTrustDir:none;SQLServerTrustType:none;SQLServerTrustPass:none" \
+  -subseparator=attributes=:
+```
+
+For a verifying target give the real path, type and password in the same three attributes.
+
+A job against a target whose truststore set is empty fails with "Unable to resolve credential reference". Set the `none` values during target onboarding and this never comes up.
 
 **3. The right grant for the job.** See below.
 
@@ -69,7 +85,7 @@ These are **in addition** to the read-only monitoring grants. The monitoring log
 
 A log backup additionally needs the database in the full recovery model with a prior full backup, which is a SQL Server requirement rather than a plug-in one.
 
-**Delete backup is intentionally outside the least-privilege model.** It calls an `msdb` procedure that SQL Server itself restricts to `sysadmin`. Rather than push the monitoring login up to `sysadmin` for one job, submit that job with override credentials when you need it.
+**Delete backup is intentionally outside the least-privilege model.** It calls `msdb.dbo.sp_delete_database_backuphistory`, which SQL Server itself restricts to `sysadmin`. Rather than push the monitoring login up to `sysadmin` for one job, submit that job with override credentials of a `sysadmin` login when you need it.
 
 ## Things that catch people out {#gotchas}
 
@@ -83,7 +99,7 @@ A log backup additionally needs the database in the full recovery model with a p
 
 **AlwaysOn failover runs on the secondary.** Submit it against a target scoped to the secondary replica being promoted. A listener target always routes to the primary and cannot perform its own failover.
 
-**Service stop order on Windows.** Stop SQL Server Agent before the instance, and start in the reverse order. The stop job surfaces the WMI return code when the order is violated. The service jobs are Windows-only.
+**Service stop order on Windows.** Stop SQL Server Agent (`SQLSERVERAGENT` on a default instance) before the instance (`MSSQLSERVER`), and start in the reverse order. Out of order, the stop job fails and surfaces the WMI return code, which reports that dependent services are running. The service jobs are Windows-only.
 
 **A job parameter value cannot smuggle in a second argument.** Every parameter value is checked before the job hands it to the agent, and a value that would add, repeat or reorder an argument fails the step with a message naming the parameter. A comma inside a value is kept as part of the value, so a comma-separated Create Index column list reaches the job whole.
 

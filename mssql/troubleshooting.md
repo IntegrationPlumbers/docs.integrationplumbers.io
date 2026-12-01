@@ -7,7 +7,7 @@ nav_order: 25
 
 Ordered by how often each one actually happens.
 
-**In this page:** Target is Down · Target is Up but data is missing · A metric group is empty or its collection is failing · A CRITICAL incident on the License metric · Certificate problems · Jobs fail · Import and deploy problems · What to send when you report something
+**In this page:** Target is Down · Target is Up but data is missing · A metric group is empty or its collection is failing · The licence status is not Active · Certificate problems · Jobs fail · Import and deploy problems · What to send when you report something
 
 ## Target is Down {#target-down}
 
@@ -52,13 +52,13 @@ An empty metric group looks the same on the All Metrics page, and to an AI clien
 | `COLLECTION_ERROR` | The collection failed. Reason carries the error. Seen on two checks in a row, 5 minutes apart, it raises a CRITICAL incident, "Collection of the ... metric group is failing", which stays open until that group's next successful run. For a group that collects hourly or daily, one failed run raises it. | Fix the cause, usually a grant the monitoring login lacks, a permission on the instance, or reachability. [Credentials](credentials.md#grants) lists the grants. |
 | `DISABLED` | Skipped by design on this target, for example the Windows registry group on a Linux-hosted instance. | Nothing. |
 
-The last attempt time is a number, seconds since 1970 in UTC, blank for a group that has never run; the older text column beside it is always blank by design. A row named `_Vocabulary` lists the whole status set in its Reason column. Two limits: the status is what the agent observed, so it can lead the repository by one upload interval, and if the agent itself is down the statuses go stale with it, which the target's own availability says.
+The last attempt time is the Last Collection Attempt column (`LastAttemptEpoch`), a number: seconds since 1970 in UTC, blank for a group that has never run. An API client that shows a blank number as 0 shows 0, which reads as 1970, for the same case. The older text column beside it (`LastAttempt`) is always blank by design. For a group that collects hourly or daily, the incident is raised about 10 minutes after one failed run and can stay open for up to a day, until that group next succeeds. A row named `_Vocabulary` lists the whole status set in its Reason column. Two limits: the status is what the agent observed, so it can lead the repository by one upload interval, and if the agent itself is down the statuses go stale with it, which the target's own availability says.
 
-## A CRITICAL incident on the License metric {#license}
+## The licence status is not Active {#license}
 
-**Symptom.** The target is Up and every page fills, but there is an open CRITICAL incident on the `License` metric, and the Monitoring and License card on the Overview page shows a status other than `Active`.
+**Symptom.** The target is Up and every page fills, but the Monitoring and License card on the Overview page shows a status other than `Active`, or there is an open incident on the `License` metric because the key is close to expiry or has expired.
 
-**Cause.** Every SQL Server Database target needs a licence key in its **License Key** property (`ip_mssql_database_license`). The plug-in checks the key on the agent host every 15 minutes, and again as soon as the property changes, and reports the result in the target's `License` metric. While the status is anything but `Active` it raises the incident; every other metric group keeps collecting. The incident, and the `days_remaining` threshold in [Alerts and thresholds](alerts-and-thresholds.md#thresholds), are the signal.
+**Cause.** Every SQL Server Database target needs a licence key in its **License Key** property (`ip_mssql_database_license`). The plug-in checks the key on the agent host every hour and reports the result in the target's `License` metric. Every other metric group keeps collecting whatever the status is. Only expiry raises an incident, through the `days_remaining` threshold in [Alerts and thresholds](alerts-and-thresholds.md#thresholds): WARNING with fewer than 30 days left, CRITICAL with fewer than 7 or once the key has expired. A missing, altered or wrong-product key, an exceeded limit and an unavailable instance count raise no incident, so the status is what to read.
 
 **Fix.** Read the `Status` column of the `License` metric and act on it:
 
@@ -71,7 +71,7 @@ The last attempt time is a number, seconds since 1970 in UTC, blank for a group 
 | `Expired` | The key's expiry date has passed | Request a new key |
 | `Exceeded Limit` | More licensed targets exist than the key's instance count | Request an increased instance count, or remove a target |
 
-For a key that carries an instance limit, checking the count means asking the OMS how many targets of this type exist; if that check cannot complete, for example during a transient OMS outage, the metric reports `Instance Count Unavailable` rather than passing or failing the target on a guess. A key with no instance limit never needs this check. Enter a valid key and the status clears at its next check; nothing needs a restart.
+For a key that carries an instance limit, checking the count means asking the OMS how many targets of this type exist; if that check cannot complete, for example during a transient OMS outage, the metric reports `Instance Count Unavailable` rather than passing or failing the target on a guess. The same status is reported when the OMS host, the OMS port or the Enterprise Manager credentials for the count are not set on the target; see [Targets and properties](targets-and-properties.md#properties). A key with no instance limit never needs this check. Enter a valid key and the status clears at its next hourly check; nothing needs a restart.
 
 ## Certificate problems {#certificates}
 
@@ -105,9 +105,9 @@ Quickest diagnostic: set the target's TLS Mode to `required`. If it comes Up, th
 
 Send it to **helpdesk@integrationplumbers.io**. Every email opens a ticket you can follow in the [customer portal](https://integrationplumbers.zohodesk.com/portal/en/home), or open the ticket there directly. The more of this you include, the faster it resolves:
 
-- Enterprise Manager release, and the plug-in version from the target's page
+- Enterprise Manager release, and the plug-in version, which `emcli list_plugins_on_server` prints
 - SQL Server version and edition, and the host operating system
-- Whether the agent is local to the database host or remote
+- The agent's operating system, and whether the agent is local to the database host or remote
 - The exact command or console action, and the exact error text
 - For a monitoring problem: which page or metric, and whether the target is Up
 - For a job: whether it was submitted from the console or the command line

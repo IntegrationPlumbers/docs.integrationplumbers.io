@@ -14,7 +14,7 @@ The plug-in adds fifteen console pages to every SQL Server Database target. They
 
 **Where to find it:** open a SQL Server Database target. The fifteen pages are the left-hand tree on the target's home page, and they are also in the target menu under the target name. The tree is grouped - Storage and Workload - and stays in place as the page scrolls, so on the longer pages you can move between pages without scrolling back to the top. On a page with three or more regions the tree also lists that page's regions under **On this page**; choosing one scrolls its region into view.
 
-**In this page:** Overview · Databases · Performance · Counters · Current Queries · Query History · Blocking · Waits · File I/O · Deadlocks · Indexes · Capacity · AG Failover Readiness · Monitoring Readiness · License Info · Pages that take a time range · What a blank region means · Collection intervals
+**In this page:** Overview · Databases · Performance · Counters · Current Queries · Query History · Blocking · Waits · File I/O · Deadlocks · Indexes · Capacity · AG Failover Readiness · Monitoring Readiness · License Info · Where the BI Publisher reports went · Pages that take a time range · What a blank region means · Collection intervals
 
 Five pages take a start and end time you choose: Query History, Blocking, Waits, File I/O and the lower half of AG Failover Readiness. They share one Timespan panel and the same rules about timezones and retention, described once under [Pages that take a time range](#timespan) rather than five times.
 
@@ -97,15 +97,17 @@ Six regions: **Top Queries by Cumulative CPU**, **Top Queries by Cumulative Exec
 
 This page answers "what is expensive right now". Every table reads the most recent collection, a snapshot of the plan cache as of the last scheduled collection, and the note at the top of the page says so. For what was expensive between two times, see [Query History](#query-history); for sessions blocked now or over a range, see [Blocking](#blocking). The pages link to each other.
 
-The four query tables are ranked in the repository by their cumulative figure since each plan was cached, CPU, executions, granted memory or plan CPU, highest first, so page 1 is the real top ten. Up to 100 rows are held, ten at a time by default; the **Rows per page** control at the top of the page offers 25 and 50 for every table, and the browser remembers the choice.
+The four query tables are ranked in the repository by their cumulative figure since each plan was cached, CPU, executions, granted memory or plan CPU, highest first, so page 1 is the real top ten. Up to 100 rows are held, ten at a time by default; the **Rows per page** control at the top of the page offers 25 and 50 for every table. The choice is remembered by the browser, not by your Enterprise Manager user, so another browser or profile starts at ten.
 
-Each table's caption states the interval its "(Interval)" columns cover, taken from the collection itself, and flags a late collection, an interval much longer than the group's schedule, which is what an agent or target outage looks like. Rows with no previous sample to difference against, a first collection, a restart or a plan-cache clear, say so instead of showing an interval.
+Each table's caption states the interval its "(Interval)" columns cover, taken from the collection itself, and flags a late collection, which is what an agent or target outage looks like. A collection is flagged late when its interval is more than about one and a half times the group's schedule on that target, which is whatever you set under Metric and Collection Settings, 15 minutes as shipped. Rows with no previous sample to difference against, a first collection, a restart or a plan-cache clear, say so instead of showing an interval.
 
 **The "(Interval)" CPU, execution and memory figures are per collection interval, not lifetime totals.** SQL Server's own counters are cumulative since the plan was compiled, which means a query that ran hard last week and has been idle since still carries a large number. The plug-in differences them between collections, so what you see is what that query cost during the interval, and a query that has stopped running falls to zero instead of staying near the top of the list forever.
 
 The query tables read the plan cache, which means they show what SQL Server currently remembers, not a complete history. A query that ran expensively an hour ago and has since been evicted will not appear. Anything evicted between collections is gone; the page does not reconstruct it. Query Store, where it is on, is what survives eviction: the **Query Store** region lists each user database with Query Store on, its capture mode, interval, retention and storage, and those databases are the ones the Query Store views on Query History can read.
 
-Every query cell has a **Copy** button beside the truncated statement. It puts the whole statement on the clipboard as Enterprise Manager stores it, and reads "Copied" for a moment to confirm. Statement text longer than 4000 bytes is cut at 4000, and line breaks and tabs were folded to spaces when the text was collected, so a copied statement may need reformatting before it is run.
+Every query cell has a **Copy** button beside the truncated statement. It puts the whole statement on the clipboard as Enterprise Manager stores it, and reads "Copied" for a moment to confirm. If the browser refuses clipboard access the button reads "Failed"; the full text is still in the cell's tooltip. Statement text longer than 4000 bytes is cut at 4000, and line breaks and tabs were folded to spaces when the text was collected, so a copied statement may need reformatting before it is run.
+
+**Performance History Comparison** charts one series you pick from a list: three worst-query CPU measures (per execution, slowest execution, and cumulative while cached), the number of cached statements, and the instance figures to set beside them, processor load, the cache hit ratios, average lock wait and database I/O. Each worst-query measure is the highest value of its own measure across the instance at that collection, so at any point the three may belong to three different statements; use the tables above to find which.
 
 ## Query History {#query-history}
 
@@ -118,15 +120,15 @@ Set **Start** and **End** in the Timespan panel and choose **Update**; **Reset**
 **Show** chooses what the table holds. Five views:
 
 - **Top queries by CPU**, the default. The top 100 queries in the range by CPU, ten to a page by default. For each: the query hash, the query text, CPU in the range, average CPU per execution, executions, elapsed time, logical reads, and when it was last seen.
-- **Top queries by memory granted.** The memory granted across every execution in the range, not the memory held at any one moment, so a query granted 20 MB on each of 100 executions shows 2,000 MB. Beside it, granted per hour and the average grant per execution, which is the one to compare against max server memory when a single large grant is the suspect.
-- **Queries whose plan changed.** Every query that ran under more than one execution plan in the range, one row per plan, grouped by query, the query whose plan got slower by the most first. Each plan shows its average CPU and logical reads per execution and how its average CPU compares with the query's earliest plan in the range, then the executions and CPU it actually used inside the range. This is how to tell whether a query degraded because SQL Server chose a different plan. It needs no Query Store.
-- **Query Store: top queries** and **Query Store: plan changes.** The same two questions answered from SQL Server's Query Store instead of the plan cache, for databases where Query Store is on. Figures are exact sums over the Query Store intervals collected in the range and survive plan-cache evictions and restarts. Each row is one plan of one query, named by database and Query Store query id, with the plan id, marked "forced" when the plan is forced. In the plan-changes view the plan the plug-in calls current also shows the ratio the plan regression alert fires on. An interval arrives once it closes, every 60 minutes by default, so the most recent hour of a range may not be in yet.
+- **Top queries by memory granted.** The memory granted across every execution in the range, not the memory held at any one moment, so a query granted 20 MB on each of 100 executions shows 2,000 MB. Beside it, granted per hour and the average grant per execution, which is the one to compare against max server memory when a single large grant is the suspect. The view reads the 500 statements with the most granted memory at each collection. Granted per hour is the range total divided by the hours of the range that stored history actually covers. Figures are in MB, and a query granted no memory in the range is left out.
+- **Queries whose plan changed.** Every query that ran under more than one execution plan in the range, one row per plan, grouped by query, the query whose plan got slower by the most first. Each plan shows its average CPU and logical reads per execution and how its average CPU compares with the query's earliest plan in the range, then the executions and CPU it actually used inside the range. Each row carries the plan hash and when the plan was first and last seen, and the query's earliest plan in the range reads "baseline". A plan's averages are its own since it was compiled, so an earlier plan can be compared even if it did not run inside the range. This is how to tell whether a query degraded because SQL Server chose a different plan; typical causes of a change are a statistics update, a recompile or a parameter-sensitive plan. It needs no Query Store.
+- **Query Store: top queries** and **Query Store: plan changes.** The same two questions answered from SQL Server's Query Store instead of the plan cache, for databases where Query Store is on. Figures are exact sums over the Query Store intervals collected in the range and survive plan-cache evictions and restarts. Each row is one plan of one query, named by database and Query Store query id, with the plan id, marked "forced" when the plan is forced. Seen is Query Store's first and last execution of the plan in the range. In the plan-changes view each plan's averages are its own over the range, Change compares it with the plan first seen in the range, and the plan the plug-in calls current also shows the ratio the plan regression alert fires on. An interval arrives once it closes, every 60 minutes by default, so the most recent hour of a range may not be in yet. The statements the plug-in itself runs in each database carry the comment `/*ip.em.xmss*/`, and the Query Store views leave them out.
 
 Every table has a **Source** column, plan cache (DMV) or Query Store, and the note under it says the same.
 
 ![The foot of the Query History table, showing the pager and the row count for the chosen range](images/query-history-paging.png)
 
-**Show plan**, on each plan row of the three plan views, fetches that plan's XML on demand through the Show Query Plan job and shows it under the table, with a download as a `.sqlplan` file that SQL Server Management Studio opens as a graphical plan. The job reads the plan cache first and then Query Store in any database where it is on, so a plan that has left the cache can still be found. It needs the same job prerequisites as every other console action; see [Jobs](jobs.md#prerequisites). When no plan is found the job's message says why where it can.
+**Show plan**, on each plan row of the three plan views, fetches that plan's XML on demand through the Show Query Plan job and shows it under the table, with a download as a `.sqlplan` file that SQL Server Management Studio opens as a graphical plan. The job reads the plan cache first and then Query Store in any database where it is on, so a plan that has left the cache can still be found. The plan returned is that statement's own, not the plan of the whole batch or procedure it sits in. It needs the same job prerequisites as every other console action; see [Jobs](jobs.md#prerequisites). If the job cannot run because a credential did not resolve, a dialog says so and names the credential to check first. When no plan is found the job's message says why where it can.
 
 **Rows per page** and **Copy** are the same controls as on Current Queries, and the two pages share the rows-per-page choice.
 
@@ -138,6 +140,10 @@ Three things worth knowing before you rely on it.
 
 **The plan views see a plan only while its statement is among the 500 using the most CPU at a collection**, so a cheap query's plan change can go unrecorded. Plans of one query running side by side, for example the same query in several databases, are listed as well; their first and last seen times show which is which.
 
+Two markers appear on the plan-cache plan view. A plan hash followed by "(approx.)" was attributed from the statement because no exact plan was recorded for those collections, for example an hourly rollup that mixed two plans. It is shown only when the statement had a single plan; otherwise that history is left out, so it is never credited to the wrong plan. A plan hash with a leading "~" is a provisional identifier, shown until Enterprise Manager has recorded the full hash on a later collection.
+
+Query text is the latest text stored for each query, so it can be blank for a query that has since left the plan cache.
+
 If you need a cut the page does not offer - a different ranking, more rows, or a join to something it does not show - the statement behind the CPU view is not hidden. It is `XMSS_TOP_QUERIES_CPU_RANGE`, in the plug-in's MPCUI descriptor on the OMS:
 
 ```
@@ -146,9 +152,11 @@ If you need a cut the page does not offer - a different ranking, more rows, or a
 
 It reads `MGMT$METRIC_DETAILS`, `MGMT$METRIC_HOURLY` and `MGMT$METRIC_CURRENT`, and takes the target GUID, the rollup-half lower bound, the raw/rollup boundary and the end time, with dates as `yyyy-mm-dd hh24:mi:ss`. Anyone with repository read access can run it against any window. One row it returns is a sentinel whose query hash is `__XMSS_NO_ROWS__`; it exists so the result set is never empty, and you should discard it. The Blocking page's statement, `XMSS_BLOCKING_HISTORY_RANGE`, lives in the same file and returns the same sentinel.
 
+The four binds of `XMSS_TOP_QUERIES_CPU_RANGE` are `TARGET_GUID`, `ROLLUP_START` (the lower bound of the hourly-rollup half), `CUTOFF_TIME` (the boundary between rollup and raw, on an hour) and `END_TIME`. Set `ROLLUP_START` equal to `CUTOFF_TIME` to switch the rollup half off and read everything from raw. The sentinel row's query-text column holds the time of the earliest raw sample still retained. `XMSS_BLOCKING_HISTORY_RANGE` takes `TARGET_GUID`, `START_TIME` and `END_TIME`.
+
 ## Blocking {#blocking}
 
-Both sides of every block on one row: the blocked session and the session blocking it, the SQL text of each, how long the blocked request has waited, the wait type, the wait resource, and the database. The wait resource is what tells you whether the block is on a table, an index key, a page or a row, and it is shown whole. **Head Blocker** names the session at the top of the chain, which is the one to act on when one blocker has blocked another.
+Both sides of every block on one row: the blocked session and the session blocking it, the SQL text of each, how long the blocked request has waited in milliseconds, the wait type, the wait resource, and the database. The wait resource is what tells you whether the block is on a table, an index key, a page or a row, and it is shown whole. **Head Blocker** names the session at the top of the chain, which is the one to act on when one blocker has blocked another.
 
 ![The Blocking page, showing a live blocked session with its blocker and the blocking history for the chosen range](images/blocking-page.png)
 
@@ -170,13 +178,22 @@ Which wait types the instance spent its time on between a start and end you choo
 
 Four regions, all governed by the Timespan panel: **Top 5 Wait Types in the Chosen Range** with their share of all wait time, **Wait Time by Category**, **Top 5 Wait Types over the Range** as a trend per collection, and **All Wait Types in the Chosen Range** ranked by wait time, with signal wait (time spent waiting for a CPU after the resource came free), waiting tasks, average wait per task and share.
 
-Categories are assigned from the wait type name: Lock, I/O, Latch, HADR, Network, Memory, Parallelism, CPU, and Other for everything else.
+Categories are assigned from the wait type name: Lock (`LCK_M_*`), I/O (`PAGEIOLATCH_*`, `WRITELOG`, `IO_COMPLETION` and the backup and disk I/O types), Latch (`PAGELATCH_*`, `LATCH_*`), HADR (`HADR_*` and the mirroring types), Network (`ASYNC_NETWORK_IO` and the other network I/O types), Memory (`RESOURCE_SEMAPHORE*`, `CMEMTHREAD` and the memory allocation types), Parallelism (`CXPACKET`, `CXCONSUMER`, `EXCHANGE`, `CXSYNC_*`), CPU (`SOS_SCHEDULER_YIELD`, `THREADPOOL`), and Other for everything else.
 
-**Benign waits are excluded by default.** These are the types SQL Server accrues while idle or on its own background schedules, the `SLEEP_*`, `BROKER_*`, `QDS_*` and `XE_*` families and their like, and left in they occupy the top of every list. Tick **Include benign waits** to see them; the shares and the trend are recomputed against the larger total.
+**Benign waits are excluded by default.** These are the types SQL Server accrues while idle or on its own background schedules, the `SLEEP_*`, `BROKER_*`, `QDS_*` and `XE_DISPATCHER_*` families and their like, and left in they occupy the top of every list. Tick **Include benign waits** to see them; the shares and the trend are recomputed against the larger total.
+
+<details>
+<summary>The full list of benign wait types</summary>
+
+Eight families: `SLEEP_*`, `BROKER_*`, `QDS_*`, `SQLTRACE_*`, `WAIT_XTP_*`, `PARALLEL_REDO_*`, `PWAIT_*` and `XE_DISPATCHER_*`.
+
+And these types by name: `CHECKPOINT_QUEUE`, `CHKPT`, `CLR_AUTO_EVENT`, `CLR_MANUAL_EVENT`, `CLR_SEMAPHORE`, `DBMIRROR_DBM_EVENT`, `DBMIRROR_EVENTS_QUEUE`, `DBMIRROR_WORKER_QUEUE`, `DBMIRRORING_CMD`, `DIRTY_PAGE_POLL`, `DISPATCHER_QUEUE_SEMAPHORE`, `EXECSYNC`, `FSAGENT`, `FT_IFTS_SCHEDULER_IDLE_WAIT`, `FT_IFTSHC_MUTEX`, `HADR_CLUSAPI_CALL`, `HADR_FILESTREAM_IOMGR_IOCOMPLETION`, `HADR_LOGCAPTURE_WAIT`, `HADR_NOTIFICATION_DEQUEUE`, `HADR_TIMER_TASK`, `HADR_WORK_QUEUE`, `KSOURCE_WAKEUP`, `LAZYWRITER_SLEEP`, `LOGMGR_QUEUE`, `MEMORY_ALLOCATION_EXT`, `ONDEMAND_TASK_QUEUE`, `PREEMPTIVE_OS_FLUSHFILEBUFFERS`, `PREEMPTIVE_XE_GETTARGETSTATE`, `REDO_THREAD_PENDING_WORK`, `REQUEST_FOR_DEADLOCK_SEARCH`, `RESOURCE_QUEUE`, `SERVER_IDLE_CHECK`, `SNI_HTTP_ACCEPT`, `SOS_WORK_DISPATCHER`, `SP_SERVER_DIAGNOSTICS_SLEEP`, `VDI_CLIENT_OTHER`, `WAIT_FOR_RESULTS`, `WAITFOR`, `WAITFOR_TASKSHUTDOWN` and `XE_TIMER_EVENT`.
+
+</details>
 
 Wait time is instance-wide. SQL Server keeps no database dimension on it, so the page carries no database column.
 
-Collection runs every 15 minutes by default. A site that wants finer resolution can set the `WaitTypeHistory` group to 5 minutes for a target under Monitoring, Metric and Collection Settings, with no plug-in change. The page's sums are the same at any interval; the trend gains points. The default is not 5 minutes because the group writes about 150 rows per collection per target, and tripling that across an estate is a repository-volume decision for the site.
+Collection runs every 15 minutes by default. A site that wants finer resolution can set the `WaitTypeHistory` group to 5 minutes for a target under Monitoring, Metric and Collection Settings, with no plug-in change. The page's sums are the same at any interval; at 5 minutes the trend has three times as many points, each about a third the height. The default is not 5 minutes because the group writes about 150 rows per collection per target, and tripling that across an estate is a repository-volume decision for the site.
 
 ## File I/O {#file-io}
 
@@ -236,8 +253,8 @@ Rows appear when this target is the current primary of an availability group, fo
 
 Under it, one Timespan panel governs two regions that read the stored collections rather than the live instance:
 
-- **Replication over the Chosen Range (per database, per secondary):** the average and the peak of the log send queue, redo queue, log send rate and redo rate across the collections in the range, the worst sync state seen and the latest one. As with the live table, rows exist only for ranges in which this target was a primary.
-- **HADR Wait Types in the Chosen Range (instance-wide):** every HADR, redo-thread and parallel-redo wait type with wait time in the range, summed from the same per-interval deltas the Waits page uses, with its share of the HADR family's total. The Waits page's benign exclusion is not applied here, because two of the types worth watching on a busy secondary are on it. Waits are instance-wide, so this region is populated on a secondary replica too: it is the secondary's own redo and flow-control waits, which is where to look when a secondary falls behind.
+- **Replication over the Chosen Range (per database, per secondary):** the average and the peak of the log send queue, redo queue, log send rate and redo rate across the collections in the range, the worst sync state seen and the latest one. A sync state is shown as its name and its code: 0 not synchronizing, 1 synchronizing, 2 synchronized, 3 reverting, 4 initializing. A state that is not known for the range, such as the latest state when the whole range is served from the hourly rollup, shows `--`. A secondary that has since left the group keeps its row, under its name, for the ranges it was in. As with the live table, rows exist only for ranges in which this target was a primary.
+- **HADR Wait Types in the Chosen Range (instance-wide):** every HADR, redo-thread and parallel-redo wait type with wait time in the range, summed from the same per-interval deltas the Waits page uses, with its share of the HADR family's total. The Waits page's benign exclusion is not applied here, because two of the types worth watching on a busy secondary, `HADR_WORK_QUEUE` and `HADR_FILESTREAM_IOMGR_IOCOMPLETION`, are on it. Waits are instance-wide, so this region is populated on a secondary replica too: it is the secondary's own redo and flow-control waits, which is where to look when a secondary falls behind.
 
 The critical threshold sits on the replica link rather than on the readiness verdict, which is a deliberate design decision with a real consequence for what alerts you. [High availability](high-availability.md#failover-readiness) explains why. The readiness group collects every 15 minutes by default and, like waits, can be set to 5 minutes per target.
 
@@ -270,6 +287,25 @@ It runs its checks live, under the target's monitoring credentials, each time th
 ![The License Info page, showing the licence table for the target](images/license-info-page.png)
 
 The licence status for this target as of the last check: customer, licence type, status, expiry, licensed instance count and days remaining, with a line saying when the check ran. Keys are entered in the target's monitoring configuration, not here; see [Targets and properties](targets-and-properties.md#properties). What each status means, and what to do about one that is not `Active`, is in [Troubleshooting](troubleshooting.md#license).
+
+## Where the BI Publisher reports went {#bi-publisher}
+
+The plug-in needs no BI Publisher or Analytics Server. If you used the BI Publisher reports of an earlier SQL Server plug-in, their content is on the console pages:
+
+| Report | Now |
+| :--- | :--- |
+| Performance, Database Performance | Performance page |
+| Cache and Buffer, Memory Statistics, Statistics | Performance page for the charts, Counters page for the counter tables |
+| Process Info and Locks | Performance page (Top Processes) and the Blocking page |
+| Space Usage | Databases page |
+| Database Backups and Jobs | Databases page (Backup Management) for backups; there is no page for job history, which is in the SQL Server Agent Jobs metric on All Metrics |
+| Availability Groups | AG Failover Readiness page |
+| Cluster | No dedicated page; the Cluster Nodes and FCI / Cluster Identity metrics on All Metrics |
+| Query and Session Performance | Current Queries page |
+| Database Configuration, System Configuration | Enterprise Manager's configuration browser and compare |
+| Database Mirroring | No dedicated page; the mirroring metrics are still collected |
+
+Two figures from the old Performance reports are not reproduced: log flush wait time and total lock wait time. The plug-in does not collect the counters behind them. Average lock wait time is shown instead.
 
 ## Pages that take a time range {#timespan}
 

@@ -9,7 +9,7 @@ nav_order: 6
 > - `emcli` available on the OMS host, logged in as a user that can import and deploy plug-ins.
 > - The right artifact for your Enterprise Manager release. A 24ai OPAR is refused at import on a 13.5 OMS. See [Which build you need](#which-build).
 
-**In this page:** Which build you need · Installing · Upgrading · Moving from the Open Beta · Removing · What a plug-in deploy does not change
+**In this page:** Which build you need · Installing · Upgrading · Moving from the Open Beta · Coming from another SQL Server plug-in · Removing · What a plug-in deploy does not change
 
 ## Which build you need {#which-build}
 
@@ -24,7 +24,7 @@ They are the same code with the same features. The difference is the Enterprise 
 
 If you are unsure which you have, the version is on the Enterprise Manager console banner.
 
-The archive for your release, with its SHA-256 checksum, comes from Integration Plumbers with your licence key. Check the checksum before importing; if it does not match, ask for the archive again rather than deploying it.
+The archive for your release, with its SHA-256 checksum, comes from Integration Plumbers with your licence key. Check the checksum before importing; if it does not match, ask for the archive again rather than deploying it. The release also carries a `build-info.txt` naming the commit both builds were made from and, beside each archive, a software bill of materials and a third-party notices file. The bill of materials is where a scanner's finding about a bundled library, such as Log4j, can be checked against what actually shipped.
 
 ## Installing {#installing}
 
@@ -96,6 +96,10 @@ Two things worth knowing about any upgrade:
 
    Then delete the beta entry from the Self Update console by hand. Enterprise Manager does not remove an imported entry on undeploy.
 
+## Coming from another SQL Server plug-in {#from-another-plugin}
+
+This plug-in is a separate product, not an upgrade of any earlier SQL Server plug-in for Enterprise Manager. It has its own target type and installs alongside other plug-ins, so nothing is migrated: targets monitored by another plug-in stay as they are, and you add the instances again as SQL Server Database targets of this one. If you used that plug-in's BI Publisher reports, [Where the BI Publisher reports went](monitoring-pages.md#bi-publisher) says where their content is now.
+
 ## Removing {#removing}
 
 Undeploy from the agents first, then from the management server:
@@ -111,7 +115,7 @@ The archive also stays in the Software Library after undeploy. Remove it from th
 
 ## What a plug-in deploy does not change {#no-change}
 
-Deploying the plug-in touches Enterprise Manager, not your databases. It creates no objects on the monitored instance, runs no DDL, and changes no SQL Server configuration. Everything it reads, it reads through the monitoring login's read-only grants.
+Deploying the plug-in touches Enterprise Manager, not your databases. It creates no objects on the monitored instance, runs no DDL, and changes no SQL Server configuration. Everything it reads, it reads through the monitoring login's read-only grants. The statements it runs inside each user database carry the comment `/*ip.em.xmss*/`, which is how to recognise the plug-in's own queries in Query Store or a trace.
 
 The only SQL Server-side writes this plug-in ever performs are the ones you explicitly ask for by running a job — a backup, a restore, an index creation — and those are covered in [Jobs](jobs.md).
 

@@ -32,6 +32,13 @@ Then apply credentials to the target — see [Credentials](#credentials) below, 
 | TLS mode | Whether the connection is encrypted, and whether the certificate is verified |
 | License Key | The licence key for this target (`ip_mssql_database_license`). See [Troubleshooting](troubleshooting.md#license) for what each status means. |
 | Databases excluded from File I/O | Blank means master and model are left out of the per-file and per-database I/O statistics; a comma-separated list replaces that default, and `none` keeps every database. See [File I/O](monitoring-pages.md#file-io). |
+| Authentication Mode (sql / windows - Windows agents only) | `sql`, which is also what blank means, or `windows` for Windows Integrated Authentication. On an agent that is not on Windows, `windows` falls back to SQL authentication. See [Windows Integrated Authentication](credentials.md#wia). |
+| Server Certificate Hostname Override (verify mode) | The name to expect in the server certificate when it differs from Host, for example when the target connects by address. Used only when TLS mode is `verify`. See [TLS connections](tls.md#setup). |
+| OMS Host (licensing - instance count) and OMS Port (licensing - instance count) | The management server address and HTTPS port the plug-in asks for the number of SQL Server Database targets. Needed only when your licence key carries an instance limit. |
+
+In the console the fields carry longer labels than the first six rows above: Host (default - localhost), Port (default - 1433), Named Instance (blank for default instance) and TLS Mode: disabled / required / verify (blank = required).
+
+A key with an instance limit also needs an Enterprise Manager user for that count. It is entered as its own credential set on the target, Enterprise Manager Credentials (licensing), holding an EM User Name and an EM Password. When the OMS host, the OMS port or that credential set is missing, the License metric reports `Instance Count Unavailable`; see [Troubleshooting](troubleshooting.md#license). A key with no instance limit needs none of the four.
 
 For certificate verification you also supply the truststore location, type and password. [TLS connections](tls.md) covers the detail.
 
@@ -72,10 +79,12 @@ Different metrics collect at different rates, which is deliberate — a per-data
 
 | Roughly | Metrics |
 | :--- | :--- |
-| Every minute | Instance availability, currently blocked sessions |
-| Every 5 minutes | Agent state, TempDB contention, Windows services, Collector Status |
-| Every 15 minutes | Queries, Query Store, waits, file I/O, blocking history, deadlock rate, availability-group readiness, licence |
-| Hourly | Backup age, missing indexes, security update status |
+| Every minute | Instance availability |
+| Every 5 minutes | Agent state, currently blocked sessions, connection saturation, TempDB contention, Windows services, Collector Status |
+| Every 10 minutes | SQL Statistics counters |
+| Every 15 minutes | Queries, Query Store, waits, file I/O, blocking history, deadlock rate, availability-group readiness |
+| Every 30 minutes | General Statistics and Access Methods counters, transaction log space |
+| Hourly | Backup age, missing indexes, security update status, licence, host information |
 | Every 6 hours | Index fragmentation |
 | Every 24 hours | Instance configuration, per-database space and composition, database inventory |
 
