@@ -94,28 +94,66 @@ and delete it.
 | `KERBEROS: …` | the source set a KDC and realm; the new plug-in reads only a `krb5.conf` | put the path to a `krb5.conf` on the agent host in `kerberos_config` |
 | `LICENSE: …` | the source has no key this plug-in accepts | paste the GA key into `license_key` |
 | `AGENT: Windows agent` | the plug-in ships a Linux agent side only | set `agent_host` to a Linux agent that reaches the server. If the replacement target already exists, `emcli delete_target` it first and run `apply` again: `modify_target` cannot move a target between agents |
-| `TLS: source uses <mode>/truststore` | the source uses `verify_ca` or `verify_identity`, or carries a truststore path, and this release defers those modes and the client truststore credentials (guide [2.5](prerequisites.md#25-tls), 4.1) | set `use_secure` to `required` (or `disabled`) and clear `ts_dir` and `ts_type`. The exported values are left for you to see |
+| `TLS: source uses <mode>/truststore` | the source uses `verify_ca` or `verify_identity`, or carries a truststore path. This plug-in verifies against a PEM file of CA certificates, not a truststore (guide [2.5](prerequisites.md#25-tls)) | export the CA certificates of the source truststore to a PEM file on the agent host, put `ca_file=<path>` in `notes`, clear `ts_dir` and `ts_type`, then delete the flag. The exported `use_secure` value is left as it was |
 | `STATUS: source target is Down` | informational | migrate anyway, or fix the source first |
 | `NAME: …` | informational | rename in `new_name` if you like |
 | `DRLAG: source sets dr_max_lag=<n>` | the source ClusterSet carries a DR maximum tolerated GTID lag and the CSV has no column for it | informational; `apply` does not block on it. After `apply`, set **DR Max Tolerated GTID Lag (transactions)** (`ip_mysql_clusterset_dr_max_lag`) on the new ClusterSet target to the same value, or the DR readiness gate applies its default |
 
-Three columns have rules of their own:
+These columns have rules of their own:
 
-- `use_secure` accepts `disabled` and `required` only. `verify_ca` and `verify_identity` are reserved in the CSV
-  schema and rejected in this release, as is any value in `ts_dir` or `ts_type`, because the client truststore
-  credentials those modes depend on are deferred (guide [2.5](prerequisites.md#25-tls), 4.1). Use `required` where you need an encrypted
-  session.
+- `use_secure` accepts `disabled`, `required`, `verify_ca` and `verify_identity` on database, cluster and
+  ClusterSet rows. `verify_ca` and `verify_identity` need `ca_file=<path>` in `notes`: the absolute path of a PEM
+  file of CA certificates on the agent host, which becomes the target's CA Certificate File (guide [2.5](prerequisites.md#25-tls)). A Router
+  row uses the column for the REST TLS mode (see [MySQL Router rows](#mysql-router-rows)).
+- `ts_dir` and `ts_type` stay in the CSV so that existing files keep their column positions. A value in either
+  is rejected, because the plug-in does not read JKS or PKCS12 truststores.
 - `username` and `password` are per row. Leave `username` empty on rows that use the default you pass as
   `--username`, and leave `password` empty on rows that use the default password from the environment variable.
 - `license_key` holds the GA key for database targets. Cluster and ClusterSet targets are containers and carry no
   key.
-- `username`, `password`, `--username` and `$MYSQL_MON_PW` may not contain `;` or `:`. The `emcli`
-  `-credentials` option has no separator override, so either character corrupts every row it reaches; the script
-  refuses the value. Use a monitoring password without those two characters. A later release may lift this:
-  `emcli` exposes a `monitoring_creds` separator name that `add_target` may accept, which a follow-up task will
-  establish.
+- `;` and `:` are accepted in `username`, `password`, `--username` and `$MYSQL_MON_PW`. `emcli` splits its
+  `-credentials` option on those two characters and has no separator override for it: on EM 24ai, `add_target`
+  rejects `-separator=credentials` and the `-separator=monitoring_creds` its own help text documents with the same
+  "not an option name registered to allow specifying separators" error. The script never puts either value in
+  that option. It passes a tag for each and `emcli` resolves the tags from files after the split. The script
+  refuses a value that includes a tag name, `MYSQL_ONBOARD_USER` or `MYSQL_ONBOARD_PW`.
 
 **Done when** no row carries a flag in `notes`, and every database row has a user name and a key.
+
+### MySQL Router rows
+
+`export` never writes a Router row, because the Oracle plug-in and the Open Beta plug-in have no Router target.
+To monitor a MySQL Router, add a row by hand with `target_type` set to `ip_mysql_router`. The row onboards one
+Router process. `apply` creates the target and then creates the `exposed_by` association from the Cluster or
+ClusterSet to the Router.
+
+```csv
+,,orders-router-1,ip_mysql_router,agent01.example.com,router01.example.com,8443,,required,,,router_monitor,,,,clusterset=orders-clusterset
+```
+
+| Column | Use on a Router row |
+|---|---|
+| `source_type`, `source_name` | Empty. A Router row has no source target. |
+| `new_name` | The Router target name. |
+| `agent_host` | The agent that collects from the Router. |
+| `host` | The Router host. One host, not a list. Required. |
+| `port` | The Router REST port. The default is 8443. |
+| `use_secure` | The REST TLS mode: `required` (encrypted, certificate not verified), `verify_ca` or `verify_identity`. The default is `required`. `disabled` is rejected, because the plug-in does not connect to the REST API over plain HTTP. |
+| `username`, `password` | The Router REST user. An empty cell uses `--username` or the default password, as on every other row. |
+| `socket`, `kerberos_config`, `ts_dir`, `ts_type` | Empty. |
+| `license_key` | Ignored with a warning. A Router target is not licensed. |
+| `notes` | Settings for the row, separated by `;`. See below. |
+
+The `notes` cell of a Router row holds settings, not flags:
+
+- `clusterset=<name>` or `cluster=<name>` names the ClusterSet or Cluster target the Router serves. Exactly one
+  is required, and the target must already exist. Put the Cluster and ClusterSet rows above the Router rows.
+- `rest_ca=<path>` is the absolute path of the CA certificate file on the agent host. `verify_ca` and `verify_identity` require it.
+
+Example: `clusterset=orders-clusterset; rest_ca=/etc/ssl/router-ca.pem`.
+
+`verify` passes a Router row once the target is Up. `associate` and `retire` skip Router rows. Running `apply`
+again updates an existing Router target and creates the association again if it is missing.
 
 ## Step 3: Apply
 
@@ -128,9 +166,9 @@ With `--dry-run`, `apply` prints every `emcli add_target` it would run, with pas
 nothing. Without it, `apply` creates the targets. The new targets start collecting the moment they are created.
 
 `--username USER` is the default for rows whose `username` cell is empty. `--password-env VAR` names the
-environment variable that holds the default password; the default is `MYSQL_MON_PW`. None of `username`,
-`password`, `--username` or that variable may contain `;` or `:`. EM CLI's `-credentials` option has no
-separator override, so either character silently corrupts every row it reaches.
+environment variable that holds the default password; the default is `MYSQL_MON_PW`. Both values reach EM CLI
+through `-input_file`, one tag per value, so they may hold the `;` and `:` that EM CLI uses as delimiters inside
+`-credentials`. The only values refused are ones containing a tag name (`MYSQL_ONBOARD_USER`, `MYSQL_ONBOARD_PW`).
 
 Running `apply` again is safe. A target that exists gets its properties re-pushed with `-on_agent`. What a second
 run cannot do is move a target to a different agent, because `modify_target` has no option for it. For a changed
@@ -228,8 +266,8 @@ printed only when rows ran, tells the two apart.
   run `apply` from it again.
 - One exposure remains, and it belongs to EM CLI: `add_target` and `modify_target` have no file-based form for
   `-properties`, so the license key is inline there, visible in that process's command line for the few seconds of
-  each call to any account with shell access to the OMS host (the same holds for the inline `emcli add_target`
-  in guide [4.3](targets-and-properties.md#43-add-a-target-with-em-cli)). Run `apply` on a host where only administrators have shell access.
+  each call to any account with shell access to the OMS host (the target's license key is also inline in
+  this tool's `add_target`, whereas guide [4.3](targets-and-properties.md#43-add-a-target-with-em-cli) sets it afterwards through its credential set). Run `apply` on a host where only administrators have shell access.
 
 ## Convention differences
 

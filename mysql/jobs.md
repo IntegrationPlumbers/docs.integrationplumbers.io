@@ -27,6 +27,22 @@ The plug-in adds one job type, **MySQL - Run Explain Plan** (`ip_mysql_run_expla
 
 Set the host credential once per target, under **Setup → Security → Preferred Credentials**: select the **MySQL Database** target type, open **Manage Preferred Credentials**, and set the target's host credential set to a named credential that runs as the agent's operating-system user.
 
+> **Note:** The job's connection runs under the query time limit of 6.2. `EXPLAIN` does not execute the statement, but the server takes time to plan one that joins many tables. A plan the server has not produced after 50 seconds is stopped, and the job fails with `QUERY_TIMEOUT: the EXPLAIN was stopped at the 50-second limit`.
+
+**Plan format.** The job returns the classic plan table: one row per table access, with the twelve columns the Explain Plan region of Query Analyzer shows ([5.1](monitoring-pages.md#51-mysql-database-pages)). On a MySQL server the job asks for that format by name, with `EXPLAIN FORMAT=TRADITIONAL`, so the server's `explain_format` variable does not change what the job returns. MySQL 9.7 sets that variable to `TREE`, and MySQL 8.0.32 and later let an administrator set it to `TREE` or `JSON`.
+
+A MariaDB server has one tabular format, and the job sends it a plain `EXPLAIN`. When a server answers with anything other than the classic table, the job fails with one line that lists the columns the server returned. It does not show an empty plan.
+
+**Statements that change data.** MySQL checks the privileges a statement needs before it plans it. `EXPLAIN` of an `INSERT`, `REPLACE`, `UPDATE` or `DELETE` statement therefore needs the privilege to run that statement, although nothing is run. The monitoring account of 2.4 holds `SELECT` only, so for such a statement the job fails with one line:
+
+```
+MISSING_PRIVILEGE: the monitoring account 'em_monitoring'@'agent1' does not hold the UPDATE privilege on table shop.orders. MySQL checks the privileges of a statement before it plans it, so EXPLAIN needs them although it does not run the statement. Nothing was run.
+```
+
+The line names the missing privilege, the account as the server identified it, and the table or column. To see the plan, grant that privilege on that table to the monitoring account, or explain the `SELECT` that reads the same rows with the same `WHERE` clause.
+
+A `REPLACE` needs both `INSERT` and `DELETE`, and the line names the one the server found missing first. A `SELECT` on a table the account cannot read keeps MySQL's own message.
+
 > **Note:** Without a Host Preferred Credential on the target the job fails with `Unable to get credentials for defaultHostCred`. The agent's own operating-system credential is not resolved automatically for this job type, so a named host credential is required rather than optional.
 
 > **Note:** The job starts the plug-in through the same launcher as the collections, so a missing or unusable Connector/J fails the job before any program starts, with the same one-line message the collections show ([2.9](prerequisites.md#29-mysql-connectorj-on-agent-hosts)). An agent still on an earlier plug-in version than the OMS fails the job with Perl's `Can't open perl script`; that agent's collections are unaffected. Upgrade the agent ([3.4](install-and-upgrade.md#34-upgrading)).
@@ -40,7 +56,7 @@ To run the job:
 5. Check the **Credentials** tab if the target's preferred credentials are not the ones you want used.
 6. Submit.
 
-**Done when** the run shows Succeeded under Job Activity and its step output holds the plan rows.
+**Done when** the run shows Succeeded under Job Activity and its step output holds the plan rows. A run that could not explain the statement ends Failed, and its step output holds one `em_error` line that names the fault.
 
 The plan comes back in the job's output: open the completed run from **Enterprise → Job → Activity**, drill into it, and open the step's output log. Both parameters are recorded with the results, so a saved job is also a record of the statement that was explained.
 

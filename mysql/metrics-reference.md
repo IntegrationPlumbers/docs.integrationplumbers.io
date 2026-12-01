@@ -6,11 +6,11 @@ nav_order: 7
 # Metrics reference
 
 This chapter explains how to read the generated metrics reference.
-**Topics:** 6.1 Where the reference is · 6.2 How to read a metric group · 6.3 Naming conventions
+**Topics:** 6.1 Where the reference is · 6.2 How to read a metric group · 6.3 Naming conventions · 6.4 Replication lag · 6.5 Collector Status: why a group is empty
 ## 6.1 Where the reference is
 The plug-in's metric documentation is generated from the plug-in's own target metadata, for the exact build you deploy, rather than written by hand, so it cannot drift from what the plug-in actually collects.
 
-For this build it is the reference below, shipped alongside this guide. It covers all 122 metric groups: 110 on MySQL Database, 8 on MySQL InnoDB Cluster and 4 on MySQL InnoDB ClusterSet, each with its collection schedule, its columns, their display labels and units, and the default thresholds that ship. Where this guide and the reference differ on a column name, a unit or a threshold, the reference is authoritative ([1.4](index.md#14-release-status)).
+For this build it is the reference below, shipped alongside this guide. It covers all 139 metric groups: 111 on MySQL Database, 13 on MySQL InnoDB Cluster, 6 on MySQL InnoDB ClusterSet and 9 on MySQL Router, each with its collection schedule, its columns, their display labels and units, and the default thresholds that ship. Where this guide and the reference differ on a column name, a unit or a threshold, the reference is authoritative ([1.4](index.md#14-release-status)).
 
 > **Note:** The reference accompanies this guide: in the repository as `user-guide-metrics-reference.md`, on the documentation site as `metrics-reference.md`. Either way, use the copy that matches the build you are running.
 
@@ -24,9 +24,19 @@ The heading gives the group's display name, its internal name in parentheses (th
 | **Column** | The column's internal name, in the form EM CLI and threshold commands take. A `(key)` marker means the column is part of the group's key, so the group returns one row per distinct key value (per channel, per member, per table, per digest) rather than a single row. A group with no key column returns exactly one row per collection. |
 | **Label** | The display name shown in the console. Where the value's meaning is not obvious from the name, the label says it: what 1 means for a flag, which values a coded column takes, and the window a computed figure covers ([6.3](#63-naming-conventions)). |
 | **Unit** | The unit Enterprise Manager labels the value with, for example `MICROSEC`, `BYTE`, `SECOND`, `HOURS`, `DAYS` or `PERCENTAGE`. Every column that has a real unit carries it. `NA` means the value has no unit: a plain count (a number of statements, rows or connections), a 0/1 flag, a coded setting, an identifier such as a port, a server ID or an error code, or a string. Enterprise Manager's MCP server shows these as `n/a`; read what such a column counts from its label. |
-| **Warning** / **Critical** | The default threshold that ships for the column, with its operator. **A blank cell means no default threshold**, which is the normal case: 22 curated thresholds ship ([7.1](alerts-and-thresholds.md#71-default-thresholds)), and the reference also shows the three availability `Status` conditions, so 25 columns in the reference tables carry a default. A blank cell is not an omission and it does not stop you setting your own ([7.2](alerts-and-thresholds.md#72-changing-thresholds)). |
+| **Warning** / **Critical** | The default threshold that ships for the column, with its operator. **A blank cell means no default threshold**, which is the normal case: 43 default thresholds ship ([7.1](alerts-and-thresholds.md#71-default-thresholds)), and the reference also shows the four availability `Status` conditions, so 47 columns in the reference tables carry a default. A blank cell is not an omission and it does not stop you setting your own ([7.2](alerts-and-thresholds.md#72-changing-thresholds)). |
 
 Groups marked **configuration snapshot** in their heading behave differently from the rest. They collect on a 24-hour schedule into Enterprise Manager's configuration history rather than into the metric tables, which is what makes a MySQL server's settings comparable over time and against other servers under **Enterprise → Configuration**, and what the compliance rules in [chapter 9](compliance-rules.md#compliance-standards) evaluate. They carry no thresholds and raise no alerts, and a `(key)` column in one of them means the snapshot holds several rows (one per account, for example) rather than one row of settings.
+
+**Every collection query runs under a time limit.** A collection statement that the server has not finished after 50 seconds is stopped, and the metric group reports this collection error for that collection:
+
+```
+QUERY_TIMEOUT: a collection query of <group> was stopped at the 50-second limit
+```
+
+The next scheduled collection runs as usual. The plug-in sets the limit on each collection session, as `max_execution_time` on MySQL and `max_statement_time` on MariaDB, so the server stops the statement and it does not keep running there. MySQL applies that setting to `SELECT` statements only. The driver cancels any other statement, such as `SHOW REPLICA STATUS`, at 55 seconds, and the error then names the 55-second limit. Both limits are below the 60-second network timeout of a collection connection. The Monitoring Readiness checks keep their own limit of 10 seconds for each statement.
+
+The server counts the statements that run under the limit. On a MySQL target, the Connection Activity column **SELECTs with a Max Execution Time Set** includes the plug-in's own collection `SELECT` statements, so it rises at a steady rate on a server where no application sets a limit.
 
 ## 6.3 Naming conventions
 Column names follow a few conventions consistently, so the name usually tells you what kind of number you are looking at.
@@ -59,7 +69,135 @@ Column names follow a few conventions consistently, so the name usually tells yo
 
 > **Note:** The replication metric group reports two different boolean vocabularies. `replica_io_running` returns `Yes` or `No`, while `replica_sql_running` returns `true` or `false`. The shipped thresholds match those forms exactly ([7.1](alerts-and-thresholds.md#71-default-thresholds)); a custom threshold, compliance rule or script that reads both columns must not assume a single format.
 
-Generated from the plug-in's target metadata for build 24.1.10.0.0.
+## 6.4 Replication lag
+The plug-in reports how far a replica is behind in two ways, and the two answer different questions.
+
+**Seconds Behind Source** (`seconds_behind_source`) is the figure MySQL reports in `SHOW REPLICA STATUS`. It is unchanged. On a MySQL Database target it is the lag alert ([7.1](alerts-and-thresholds.md#71-default-thresholds)), and Time Lag is shown beside it without a threshold of its own. On a ClusterSet target each replica cluster's Time Lag has the alert.
+
+**Time Lag** (`time_lag_seconds`) is calculated by the plug-in from the transaction timestamps the replica's applier records in the Performance Schema. It sits beside Seconds Behind Source in the same row of the Replication Replica Activity group, read in the same collection, so the two always describe the same moment. On a ClusterSet it is the lag of the `clusterset_replication` channel of each replica cluster. The GTID counts that the ClusterSet pages show (`gtid_lag`, Missing Transactions) stay as supporting columns. No threshold fires on them.
+
+**How the number is calculated.** A source stamps every transaction with the time it committed. The replica records that stamp while it applies the transaction.
+
+- While a transaction is being applied, the lag is the replica's clock now minus that commit time. With several applier workers, the oldest transaction in flight sets the lag.
+- When nothing is being applied but the connection to the source has received a newer transaction than the applier has finished, the lag is the replica's clock now minus that transaction's commit time.
+- When the applier has applied everything the connection received, and the connection is up, the lag is 0 and the status is `CAUGHT_UP`.
+
+Every channel is calculated on its own. The Group Replication channels (`group_replication_applier` and `group_replication_recovery`) are left out, because their applier lag is the group's own and the Group Replication pages report it.
+
+**A value that cannot be determined is empty, never 0.** Time Lag Status (`time_lag_status`) is never empty and says which case applies:
+
+| Time Lag Status | Time Lag | Meaning |
+|---|---|---|
+| `MEASURED` | seconds | A transaction is being applied, or the applier has a received transaction it has not finished. |
+| `CAUGHT_UP` | 0 | The applier has applied everything received and the connection to the source is up. |
+| `APPLIER_STOPPED` | empty | The applier, or one of its workers, is not running. The thread state alerts ([7.1](alerts-and-thresholds.md#71-default-thresholds)) report this. |
+| `SOURCE_DISCONNECTED` | empty | Nothing is being applied and the connection to the source is not up, so the replica cannot know how far behind it is. |
+| `NO_WORKER_DATA` | empty | The applier is running and the worker table has no rows for the channel. A single-threaded applier reads this; Seconds Behind Source covers it. |
+| `NO_DATA` | empty | The applier is running and no transaction with a commit time has been queued or applied on its workers. |
+| `CLOCK_SKEW` | empty | The replica clock is behind the source clock. See below. |
+| `NOT_APPLICABLE` | empty | The channel is not this server's to run: the ClusterSet channel on a replica cluster's secondary member, a primary cluster, or any channel on MariaDB. |
+| `NOT_ASSESSED` | empty | A read was attempted and failed, or was skipped: the timestamps could not be read in this collection, or a ClusterSet replica cluster came after the third or after the 15 seconds the reads share. |
+
+**Clock skew is reported, not turned into a negative lag.** A commit time comes from the source's clock and the replica compares it with its own. If the replica's clock is more than 2 seconds behind, a transaction appears to commit in the future, or to finish applying before it committed. The plug-in then reports `CLOCK_SKEW` with the size of the difference in Clock Skew (`clock_skew_seconds`) and no lag, and raises a WARNING ([7.1](alerts-and-thresholds.md#71-default-thresholds)). Synchronize the clocks of the two servers with NTP or chrony.
+
+A replica clock that is ahead of the source adds its offset to every lag value, and timestamps alone cannot show that, so keep the clocks synchronized in both directions. In a chain of replicas the commit time is the one on the original source, so the skew is measured against that server.
+
+**A delayed replica reads at least its delay.** A replica configured with `SOURCE_DELAY` applies each transaction that many seconds after it committed, so its Time Lag is never below the delay. On a ClusterSet target, set the threshold for that replica cluster above the delay ([7.2](alerts-and-thresholds.md#72-changing-thresholds)).
+
+**Requirements.** Time Lag reads the worker table `replication_applier_status_by_worker`, which MySQL fills for a multithreaded applier: `replica_parallel_workers` of 1 or more, the default since MySQL 8.0.27. A single-threaded applier reads `NO_WORKER_DATA` with no lag, and Seconds Behind Source covers it. The read joins `replication_applier_status` and `replication_connection_status` and uses the `SELECT` privilege on the Performance Schema that the monitoring account already holds ([2.4](prerequisites.md#24-the-monitoring-user)). A server that is not a replica returns no rows, and a MariaDB channel reads `NOT_APPLICABLE`. If Performance Schema is off, the group reports `NOT_ASSESSED` for each channel.
+
+**ClusterSet reads at most three replica clusters per collection.** MySQL Shell opens one more session to each replica cluster's primary, the member MySQL Shell reports as that cluster's replication receiver (or, if none is reported, its PRIMARY topology member), with a 5 second connect limit and a 5 second statement limit, and starts no new cluster once 5 seconds of the block have passed. A replica cluster beyond the third, or not reached in time, reads `NOT_ASSESSED`. The status records are never lost to this block.
+
+## 6.5 Collector Status: why a group is empty
+A metric group with no rows looks the same whether the feature is absent on the server, the group has not collected yet, or its collection is failing. The Collector Status group (`CollectorStatus`) answers that for every other group of the target. It exists on all four target types, is collected every 5 minutes (also while the target is down), and has one row per metric group, so it is never empty itself. The Db2 and SQL Server plug-ins use the same six words and the same columns.
+
+**The six words.** Every row carries exactly one of them in `Status`:
+
+| Status | Meaning | Needs action |
+|---|---|---|
+| `OK` | The last collection finished and returned rows. | No |
+| `NOT_CONFIGURED` | The collection ran and the answer is empty because the server does not have the feature or setting the group reads. It stays this way until someone changes the server. | Only if you want the feature |
+| `NOT_COLLECTED_YET` | No collection of the group has finished that the status can stand on: it has not run yet, it is taking its first baseline, its last entry is out of date, or the target did not answer. | Wait, then check again |
+| `NO_DATA` | The feature is there and the collection succeeded, and the server had nothing to report in that window, such as no lock waits on an idle server. | No |
+| `COLLECTION_ERROR` | The collection failed. `Reason` says why. | Yes |
+| `DISABLED` | The plug-in does not collect the group on this target by design: the license gate stopped collection, or the target is configured as a Unix socket and MySQL Shell cannot be used over one. | No |
+
+`NOT_CONFIGURED` describes the monitored server. `DISABLED` describes how the plug-in is set up for the target.
+
+**The columns.** Read `Status` first, then `Reason`.
+
+| Column | Contents |
+|---|---|
+| `MetricGroup` | The group this row describes. It is the key. |
+| `Status` | One of the six words. |
+| `Reason` | A fixed phrase for the cause, in plain text. It is blank when `Status` is `OK`. |
+| `LastAttempt` | Always empty. Read `LastAttemptEpoch`. |
+| `RowsReturned` | The number of rows the last collection returned. |
+| `LastDurationMs` | How long the last collection took, in milliseconds. |
+| `ConsecutiveErrors` | How many collections in a row have failed. |
+| `LastAttemptEpoch` | The time the group last ran, in Unix seconds. 0 means never. |
+
+A row named `_Vocabulary` is a legend: its `Reason` lists the six words. It sorts last by key, so find it by key and not by position.
+
+**Reason text is fixed.** A reason names a cause and never quotes the server. It holds no user name, host name, table name or statement text, and it does not change from one collection to the next, so a failing group does not write a new string to Enterprise Manager's history every 5 minutes.
+
+When a group records the exception that failed it, the `COLLECTION_ERROR` reason is built from the error class, the MySQL error number, the SQLSTATE and a fixed phrase. The error numbers 1044, 1142, 1143, 1227 and 1370 read `privilege denied`; 1146 and 1109 read `unknown table`; 1054 reads `unknown column`; 1193 reads `unknown system variable`. A query stopped at the 50-second limit reads `query time limit reached`.
+
+A group that reports its failure only as a collection error line reads `Collection failed (see the plug-in log on the agent host)`. The log on the agent host has the full message (8).
+
+**When the license gate stops collection** on a MySQL Database target, every group except `License`, `Response` and `CollectorStatus` reads `DISABLED` with the reason `Collection stopped by license status` and the license state, for example `License Required` or `Expired` (Troubleshooting, the license gate).
+
+**A status is only as fresh as the group's own schedule.** Each group's collection records how it ended, and Collector Status reads those records. A collection that the agent stops at its time limit records nothing, so its last entry would otherwise stand for ever.
+
+An entry older than three times the group's default collection interval, and never less than 15 minutes, reads `NOT_COLLECTED_YET` with the reason `no collection has completed within the default collection interval`. `LastAttemptEpoch` keeps the time of the last run. A group with no default schedule, such as the live configuration mirrors, is trusted for 24 hours. The rule knows the shipped schedules only: if you lengthen a group's schedule past three times its default ([7.2](alerts-and-thresholds.md#72-changing-thresholds)), the group reads `NOT_COLLECTED_YET` between runs.
+
+**A target that does not answer.** While the target is down, the groups that ran just before Enterprise Manager marked it Down would stay `COLLECTION_ERROR`, and each would raise its own alert. While the `Response` group shows that the target did not answer, or has no current entry, every other group's `COLLECTION_ERROR` reads `NOT_COLLECTED_YET` with the reason `the target did not answer, see Response`. The target-down event stays the one alert, and the groups return to their own status after the next collections.
+
+**Numbers read 0 over MCP.** Enterprise Manager's MCP server shows an empty number as 0 ([11.1](mcp-server.md#111-what-an-ai-client-sees)). A row with no current collection behind it has empty `RowsReturned`, `LastDurationMs` and `ConsecutiveErrors`, so an assistant reads them as 0. Read `Status` first: a 0 in `RowsReturned` means nothing unless `Status` is `OK` or `NO_DATA`.
+
+**The alert.** A `Status` of `COLLECTION_ERROR` raises a CRITICAL alert after two collections in a row, about 10 minutes. The message names the group and the reason, and the alert clears on the first collection that is not an error. Nothing alerts on the other five words ([7.1](alerts-and-thresholds.md#71-default-thresholds)).
+
+**Where the status is kept.** Each agent writes one small file per group under `<agentStateDir>/ip_plugin/xmys/status/<target>/`, as `<group>.properties`. The files are readable by the agent user only (mode 0600, in directories of mode 0700), so the status survives a plug-in upgrade. Collector Status runs no SQL and opens no connection to MySQL. The files belong to the target name: a target deleted and added again under the same name shows its old statuses until each group has run once. When the target has no usable location for the files, no status is recorded and every group reads `NOT_COLLECTED_YET`.
+
+**After an upgrade.** The group is appended to each target type, so the management server stores it only after an OMS restart (the deployment order is in the upgrade notes). Until each group has completed one collection on the upgraded agent, its row reads `NOT_COLLECTED_YET` with the reason `no collection has completed for this group yet`.
+
+#### What the groups report
+
+These rules apply to the groups whose emptiness has a cause the server's own configuration explains. A group that is not listed reads `OK` when it returns rows and `COLLECTION_ERROR` when its collection fails.
+
+| Groups | Status and reason |
+|---|---|
+| `ReplicationReplica`, `ReplicationReplicaActivity` | `NOT_CONFIGURED`, `no replication channel is configured`. |
+| `ReplicationConnStatus`, `ReplicationConnectionConfig`, `ReplicationByCoordinator`, `ReplicationByWorker` | `NOT_CONFIGURED`, `no replication channel is configured`, or `performance_schema is off` when the server has it off. On MariaDB, `ReplicationByWorker` is `DISABLED` (`this group is not collected on MariaDB`), and the two connection groups are `DISABLED` before MariaDB 11.6 (`this MariaDB release has no replication connection table`). |
+| `BinaryLogStatus`, `ReplicationSourceActivity` | `NOT_CONFIGURED`, `binary logging is off`. |
+| `AuditLogActivity`, `FirewallActivity`, `NdbActivity` | `NOT_CONFIGURED`, `the audit log status counters are not present`, `the firewall status counters are not present` or `the NDB Cluster status counters are not present`. These are absent on Community Edition and on managed services. |
+| `SysMemoryByEvent`, `SysIoByHost`, `SysIoByThread`, `SysIoByFile`, `SysIoByWait`, `SysUserSummary`, `SysHostSummary`, `SysStatementByLatency`, `SysStatementByExecCount`, `SysStatementByFirstSeen`, `SysProcesslist` | `NOT_CONFIGURED` when `performance_schema` is off, or when the group fails because the `sys` schema is missing (`the sys schema is not installed`) or older than 1.5.1 (`the sys schema is older than the supported release`). Any other failure is `COLLECTION_ERROR`, with the error number in the reason. |
+| `SysTableStatistics`, `SysInnodbLockWaits`, `SysTableLockWaits` | `NOT_CONFIGURED` when `performance_schema` is off. A failure is `COLLECTION_ERROR`, with the error number in the reason. These three read `performance_schema` directly and never report the `sys` schema as missing. The two lock-wait groups read `NO_DATA` when nothing is waiting. On MariaDB, `SysInnodbLockWaits` is `DISABLED` (`this group is not collected on MariaDB`). |
+| `WaitProfile`, `WaitProfileSummary`, `StatementDigestProfile`, `StatementDigestProfileSummary` | `NOT_CONFIGURED` when `performance_schema` is off, a consumer the group needs is disabled, or the group's instruments are disabled, each with its own reason. `NOT_COLLECTED_YET` (`the first window only takes the baseline`) on the first collection. `NO_DATA` on an idle window. A failure is `COLLECTION_ERROR`, with the error number in the reason. |
+| `BackupHistory`, `BackupStatus`, `BackupSource` | `NOT_CONFIGURED`, `no backup tool history was found`, when neither MySQL Enterprise Backup nor Percona XtraBackup has left history. This is the normal state on Amazon RDS, Aurora, OCI MySQL HeatWave and Google Cloud SQL ([4.4](targets-and-properties.md#44-autodiscovery)). |
+| `GroupMembers`, `GroupMemberStats`, `GroupSummary`, `GrConsensus`, `GrMessaging`, `GrCertification`, `GrFlowControl` | `NOT_CONFIGURED`, `Group Replication is not active on this server`. The three delta groups read `NOT_COLLECTED_YET` on the first collection. |
+| `ClusterRouters` | `NOT_CONFIGURED`, `no InnoDB Cluster metadata schema was found`. With the metadata present and no Router registered, `NO_DATA`. |
+| `ClusterSetRouters` | `NO_DATA` when no Router is registered. |
+| `ClusterHealth`, `ClusterSetHealth`, `ClusterSetClusters` | From the reason MySQL Shell could not be used, below. |
+| Router groups | A failed call to the Router's REST API is `COLLECTION_ERROR` with a fixed phrase: `the Router REST port did not answer`, `the Router REST TLS check failed`, `the Router REST login was refused`, `the Router does not load the REST plug-in`, `the Router REST collection ran out of time`, `the Router REST answer was not usable` or `the Router target settings were rejected`. `MetadataCache` reads `NOT_CONFIGURED` (`the Router has no metadata cache`) for a Router that was not bootstrapped. Routes, destinations, connections and topology are `NO_DATA` when the REST API answers and has nothing to list. |
+
+The Sys groups, the wait and statement digest groups and the replication table groups depend on `performance_schema`. A server that has it off, as a Google Cloud SQL instance of the certified size does by default, reads `NOT_CONFIGURED` with the reason `performance_schema is off` on every one of them. Setting the variable, and restarting where the platform needs it, changes them to `OK` or `NO_DATA`.
+
+Every empty group above is explained by checks that run only when the group came back empty or failed. They need no privilege beyond the monitoring grant ([2.4](prerequisites.md#24-the-monitoring-user)). The `performance_schema` state is read in one statement and kept for 5 minutes, so an idle server opens one extra connection in a window.
+
+**MySQL Shell reasons.** `ClusterHealth`, `ClusterSetHealth` and `ClusterSetClusters` read `MySQL Shell could not be used: <REASON>` when the fallback reason is set (the reasons are in Troubleshooting, ClusterSet health). The word follows the reason:
+
+| Reason | Status |
+|---|---|
+| `AUTH_FAILED`, `TIMEOUT`, `UNREACHABLE`, `MEMBER_UNREACHABLE`, `KERBEROS_TICKET`, `KERBEROS_CONFIG_UNREADABLE`, `TLS_TRUSTSTORE_REQUIRED`, `TLS_VERIFY_FAILED`, `PARSE_FAILED`, `GROUP_REPLICATION_INACTIVE` | `COLLECTION_ERROR`: an operator can fix it. These are the reasons the `fallback_reason` warning fires on, with `GROUP_REPLICATION_INACTIVE` on a Cluster target only. |
+| `NOT_A_CLUSTER`, `NOT_A_CLUSTERSET`, `MYSQLSH_NOT_FOUND`, `KERBEROS_NOT_SUPPORTED`, `KERBEROS_CLIENT_UNAVAILABLE` | `NOT_CONFIGURED`: a fact about the target or the agent host. |
+| `SOCKET_CONNECTION` | `DISABLED`: MySQL Shell cannot be used over a Unix socket. |
+
+**One fault, more than one incident.** The `fallback_reason` warning ([7.1](alerts-and-thresholds.md#71-default-thresholds)) stays. A MySQL Shell fault in the first row also raises a CRITICAL Collector Status alert for each affected group. On a ClusterSet target that is `ClusterSetHealth` and `ClusterSetClusters`, so three incidents with the warning. On a Cluster target it is `ClusterHealth`, so two incidents with the warning, not counting the fault-tolerance warning described in [7.1](alerts-and-thresholds.md#71-default-thresholds). Resolve the cause and all of them clear on the next collections.
+
+**Examples.** On a Google Cloud SQL instance with `performance_schema` off, `SysStatementByLatency` reads `NOT_CONFIGURED` with `performance_schema is off` ([4.4](targets-and-properties.md#44-autodiscovery)). On a standalone server, `ReplicationReplicaActivity` reads `NOT_CONFIGURED` with `no replication channel is configured`, and no alert is raised. For a monitoring account that lacks `REPLICATION CLIENT`, `BinaryLogStatus` reads `COLLECTION_ERROR`, and a CRITICAL alert names the group after two collections ([2.4](prerequisites.md#24-the-monitoring-user)).
+
+Generated from the plug-in's target metadata for build 24.1.12.0.0.
 Each metric group lists its columns, display labels, units, and the default
 warning/critical thresholds that ship (blank = no default threshold).
 Configuration snapshots are RAW metrics collected for configuration history;
@@ -69,19 +207,21 @@ they do not carry thresholds. See the User Guide, chapter 6, for how to read thi
 
 ### Response (`Response`), collected every 1 Min
 
-Availability. EM derives the target's Up/Down state from the Status column; a Status below 1 raises the target-down event.
+Availability. EM derives the target's Up/Down state from the Status column; a Status below 1 raises the target-down event. Reason names why the connection failed, and NONE when the target is up.
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
 | `Status` | Status (0/1: 1 = up, 0 = down) | NA |  | < 1 |
+| `Reason` | Reason (NONE \| AUTH_FAILED \| ACCOUNT_LOCKED \| NETWORK \| ...) | NA |  | matches ^(AUTH_FAILED\|ACCOUNT_LOCKED\|PASSWORD_EXPIRED\|KERBEROS_TICKET)$ |
 
 ### Instance Info (`InstanceInfo`), collected every 15 Min
 
-Server version and installation directories (version, base directory, data directory, temp directory), read from global system variables.
+Server version and installation directories (version, base directory, data directory, temp directory), read from global system variables, and the server flavor (MySQL or MariaDB) the plug-in detected from the version.
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
 | `version` | Version | NA |  |  |
+| `flavor` | Server | NA |  |  |
 | `basedir` | Base Directory | NA |  |  |
 | `datadir` | Data Directory | NA |  |  |
 | `tmpdir` | Temp Directory | NA |  |  |
@@ -215,7 +355,7 @@ Replica-role replication configuration for each replication channel: source conn
 
 ### Replication Replica Activity (`ReplicationReplicaActivity`), collected every 5 Min
 
-Replica-role replication activity per channel: I/O and SQL thread state, lag, and the most recent error. replica_io_running reports Yes/No while replica_sql_running reports true/false; write any custom rule against both columns accordingly.
+Replica-role replication activity per channel: I/O and SQL thread state, lag, and the most recent error. replica_io_running reports Yes/No while replica_sql_running reports true/false; write any custom rule against both columns accordingly. time_lag_seconds is the lag from the applier's transaction timestamps, read in the same collection as seconds_behind_source; time_lag_status says why it has no value (6.4 in the user guide). Time lag has no threshold on this group; seconds_behind_source is the lag alert.
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
@@ -255,6 +395,9 @@ Replica-role replication activity per channel: I/O and SQL thread state, lag, an
 | `replica_running` | Replica Running (true \| false) | NA |  |  |
 | `relay_log_purge` | Relay Log Purge (true \| false) | NA |  |  |
 | `lag_measured` | Lag Measured (0/1: 1 = Seconds Behind Source is real) | NA |  |  |
+| `time_lag_seconds` | Time Lag (sec, by transaction timestamps) | SECOND |  |  |
+| `time_lag_status` | Time Lag Status (MEASURED \| CAUGHT_UP \| ...) | NA | matches ^CLOCK_SKEW$ |  |
+| `clock_skew_seconds` | Clock Skew (sec replica clock is behind source) | SECOND |  |  |
 
 ### Log IO Latency (`LogIOLatency`), collected every 5 Min
 
@@ -410,8 +553,8 @@ InnoDB buffer pool sizing and effectiveness: hit rates and page allocation from 
 | `innodb_bp_io_cur_pages` | BP IO Cur Pages (current) | NA |  |  |
 | `innodb_bp_io_unzip_sum_pages` | BP IO Unzip Sum Pages (last ~50 s) | NA |  |  |
 | `innodb_bp_io_unzip_cur_pages` | BP IO Unzip Cur Pages (current) | NA |  |  |
-| `compress_seconds` | Compress Seconds | SECOND |  |  |
-| `uncompress_seconds` | Uncompress Seconds | SECOND |  |  |
+| `compress_seconds` | Page Compression Time | SECOND |  |  |
+| `uncompress_seconds` | Page Decompression Time | SECOND |  |  |
 
 ### InnoDB Log (cumulative since server start) (`InnodbLog`), collected every 5 Min
 
@@ -548,24 +691,24 @@ Counts of the server's AdminStatementActivity statements, read as raw SHOW GLOBA
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `com_admin_commands` | Com Admin Commands | NA |  |  |
-| `com_analyze` | Com Analyze | NA |  |  |
-| `com_assign_to_keycache` | Com Assign To Keycache | NA |  |  |
-| `com_binlog` | Com Binlog | NA |  |  |
-| `com_change_replication_source` | Com Change Replication Source | NA |  |  |
-| `com_check` | Com Check | NA |  |  |
-| `com_checksum` | Com Checksum | NA |  |  |
-| `com_flush` | Com Flush | NA |  |  |
-| `com_install_plugin` | Com Install Plugin | NA |  |  |
-| `com_kill` | Com Kill | NA |  |  |
-| `com_optimize` | Com Optimize | NA |  |  |
-| `com_preload_keys` | Com Preload Keys | NA |  |  |
-| `com_purge` | Com Purge | NA |  |  |
-| `com_purge_before_date` | Com Purge Before Date | NA |  |  |
-| `com_repair` | Com Repair | NA |  |  |
-| `com_replica_start` | Com Replica Start | NA |  |  |
-| `com_replica_stop` | Com Replica Stop | NA |  |  |
-| `com_uninstall_plugin` | Com Uninstall Plugin | NA |  |  |
+| `com_admin_commands` | Admin Protocol Commands | NA |  |  |
+| `com_analyze` | ANALYZE TABLE Statements | NA |  |  |
+| `com_assign_to_keycache` | CACHE INDEX Statements | NA |  |  |
+| `com_binlog` | BINLOG Statements | NA |  |  |
+| `com_change_replication_source` | CHANGE REPLICATION SOURCE TO Statements | NA |  |  |
+| `com_check` | CHECK TABLE Statements | NA |  |  |
+| `com_checksum` | CHECKSUM TABLE Statements | NA |  |  |
+| `com_flush` | FLUSH Statements | NA |  |  |
+| `com_install_plugin` | INSTALL PLUGIN Statements | NA |  |  |
+| `com_kill` | KILL Statements | NA |  |  |
+| `com_optimize` | OPTIMIZE TABLE Statements | NA |  |  |
+| `com_preload_keys` | LOAD INDEX INTO CACHE Statements | NA |  |  |
+| `com_purge` | PURGE BINARY LOGS TO Statements | NA |  |  |
+| `com_purge_before_date` | PURGE BINARY LOGS BEFORE Statements | NA |  |  |
+| `com_repair` | REPAIR TABLE Statements | NA |  |  |
+| `com_replica_start` | START REPLICA Statements | NA |  |  |
+| `com_replica_stop` | STOP REPLICA Statements | NA |  |  |
+| `com_uninstall_plugin` | UNINSTALL PLUGIN Statements | NA |  |  |
 
 ### DDL Statement Activity (cumulative since server start) (`DdlStatementActivity`), collected every 5 Min
 
@@ -573,38 +716,38 @@ Counts of the server's DdlStatementActivity statements, read as raw SHOW GLOBAL 
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `com_alter_db` | Com Alter Db | NA |  |  |
-| `com_alter_event` | Com Alter Event | NA |  |  |
-| `com_alter_function` | Com Alter Function | NA |  |  |
-| `com_alter_procedure` | Com Alter Procedure | NA |  |  |
-| `com_alter_server` | Com Alter Server | NA |  |  |
-| `com_alter_table` | Com Alter Table | NA |  |  |
-| `com_alter_tablespace` | Com Alter Tablespace | NA |  |  |
-| `com_create_db` | Com Create Db | NA |  |  |
-| `com_create_event` | Com Create Event | NA |  |  |
-| `com_create_function` | Com Create Function | NA |  |  |
-| `com_create_index` | Com Create Index | NA |  |  |
-| `com_create_procedure` | Com Create Procedure | NA |  |  |
-| `com_create_server` | Com Create Server | NA |  |  |
-| `com_create_table` | Com Create Table | NA |  |  |
-| `com_create_trigger` | Com Create Trigger | NA |  |  |
-| `com_create_udf` | Com Create Udf | NA |  |  |
-| `com_create_user` | Com Create User | NA |  |  |
-| `com_create_view` | Com Create View | NA |  |  |
-| `com_drop_db` | Com Drop Db | NA |  |  |
-| `com_drop_event` | Com Drop Event | NA |  |  |
-| `com_drop_function` | Com Drop Function | NA |  |  |
-| `com_drop_index` | Com Drop Index | NA |  |  |
-| `com_drop_procedure` | Com Drop Procedure | NA |  |  |
-| `com_drop_server` | Com Drop Server | NA |  |  |
-| `com_drop_table` | Com Drop Table | NA |  |  |
-| `com_drop_trigger` | Com Drop Trigger | NA |  |  |
-| `com_drop_user` | Com Drop User | NA |  |  |
-| `com_drop_view` | Com Drop View | NA |  |  |
-| `com_grant` | Com Grant | NA |  |  |
-| `com_rename_table` | Com Rename Table | NA |  |  |
-| `com_rename_user` | Com Rename User | NA |  |  |
-| `com_truncate` | Com Truncate | NA |  |  |
+| `com_alter_db` | ALTER DATABASE Statements | NA |  |  |
+| `com_alter_event` | ALTER EVENT Statements | NA |  |  |
+| `com_alter_function` | ALTER FUNCTION Statements | NA |  |  |
+| `com_alter_procedure` | ALTER PROCEDURE Statements | NA |  |  |
+| `com_alter_server` | ALTER SERVER Statements | NA |  |  |
+| `com_alter_table` | ALTER TABLE Statements | NA |  |  |
+| `com_alter_tablespace` | ALTER TABLESPACE Statements | NA |  |  |
+| `com_create_db` | CREATE DATABASE Statements | NA |  |  |
+| `com_create_event` | CREATE EVENT Statements | NA |  |  |
+| `com_create_function` | CREATE FUNCTION Statements (stored) | NA |  |  |
+| `com_create_index` | CREATE INDEX Statements | NA |  |  |
+| `com_create_procedure` | CREATE PROCEDURE Statements | NA |  |  |
+| `com_create_server` | CREATE SERVER Statements | NA |  |  |
+| `com_create_table` | CREATE TABLE Statements | NA |  |  |
+| `com_create_trigger` | CREATE TRIGGER Statements | NA |  |  |
+| `com_create_udf` | CREATE FUNCTION Statements (loadable) | NA |  |  |
+| `com_create_user` | CREATE USER Statements | NA |  |  |
+| `com_create_view` | CREATE VIEW Statements | NA |  |  |
+| `com_drop_db` | DROP DATABASE Statements | NA |  |  |
+| `com_drop_event` | DROP EVENT Statements | NA |  |  |
+| `com_drop_function` | DROP FUNCTION Statements | NA |  |  |
+| `com_drop_index` | DROP INDEX Statements | NA |  |  |
+| `com_drop_procedure` | DROP PROCEDURE Statements | NA |  |  |
+| `com_drop_server` | DROP SERVER Statements | NA |  |  |
+| `com_drop_table` | DROP TABLE Statements | NA |  |  |
+| `com_drop_trigger` | DROP TRIGGER Statements | NA |  |  |
+| `com_drop_user` | DROP USER Statements | NA |  |  |
+| `com_drop_view` | DROP VIEW Statements | NA |  |  |
+| `com_grant` | GRANT Statements | NA |  |  |
+| `com_rename_table` | RENAME TABLE Statements | NA |  |  |
+| `com_rename_user` | RENAME USER Statements | NA |  |  |
+| `com_truncate` | TRUNCATE TABLE Statements | NA |  |  |
 
 ### DML Statement Activity (cumulative since server start) (`DmlStatementActivity`), collected every 5 Min
 
@@ -612,40 +755,40 @@ Counts of the server's DmlStatementActivity statements, read as raw SHOW GLOBAL 
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `com_call_procedure` | Com Call Procedure | NA |  |  |
-| `com_change_db` | Com Change Db | NA |  |  |
-| `com_dealloc_sql` | Com Dealloc Sql | NA |  |  |
-| `com_delete` | Com Delete | NA |  |  |
-| `com_delete_multi` | Com Delete Multi | NA |  |  |
-| `com_do` | Com Do | NA |  |  |
-| `com_empty_query` | Com Empty Query | NA |  |  |
-| `com_execute_sql` | Com Execute Sql | NA |  |  |
-| `com_ha_close` | Com HA Close | NA |  |  |
-| `com_ha_open` | Com HA Open | NA |  |  |
-| `com_ha_read` | Com HA Read | NA |  |  |
-| `com_help` | Com Help | NA |  |  |
-| `com_insert` | Com Insert | NA |  |  |
-| `com_insert_select` | Com Insert Select | NA |  |  |
-| `com_load` | Com Load | NA |  |  |
-| `com_lock_tables` | Com Lock Tables | NA |  |  |
-| `com_prepare_sql` | Com Prepare Sql | NA |  |  |
-| `com_replace` | Com Replace | NA |  |  |
-| `com_replace_select` | Com Replace Select | NA |  |  |
-| `com_reset` | Com Reset | NA |  |  |
-| `com_resignal` | Com Resignal | NA |  |  |
-| `com_select` | Com Select | NA |  |  |
-| `com_set_option` | Com Set Option | NA |  |  |
-| `com_signal` | Com Signal | NA |  |  |
-| `com_stmt_close` | Com Stmt Close | NA |  |  |
-| `com_stmt_execute` | Com Stmt Execute | NA |  |  |
-| `com_stmt_fetch` | Com Stmt Fetch | NA |  |  |
-| `com_stmt_prepare` | Com Stmt Prepare | NA |  |  |
-| `com_stmt_reprepare` | Com Stmt Reprepare | NA |  |  |
-| `com_stmt_reset` | Com Stmt Reset | NA |  |  |
-| `com_stmt_send_long_data` | Com Stmt Send Long Data | NA |  |  |
-| `com_unlock_tables` | Com Unlock Tables | NA |  |  |
-| `com_update` | Com Update | NA |  |  |
-| `com_update_multi` | Com Update Multi | NA |  |  |
+| `com_call_procedure` | CALL Statements | NA |  |  |
+| `com_change_db` | USE Statements | NA |  |  |
+| `com_dealloc_sql` | DEALLOCATE PREPARE Statements | NA |  |  |
+| `com_delete` | DELETE Statements (single-table) | NA |  |  |
+| `com_delete_multi` | DELETE Statements (multi-table) | NA |  |  |
+| `com_do` | DO Statements | NA |  |  |
+| `com_empty_query` | Empty Queries | NA |  |  |
+| `com_execute_sql` | EXECUTE Statements | NA |  |  |
+| `com_ha_close` | HANDLER ... CLOSE Statements | NA |  |  |
+| `com_ha_open` | HANDLER ... OPEN Statements | NA |  |  |
+| `com_ha_read` | HANDLER ... READ Statements | NA |  |  |
+| `com_help` | HELP Statements | NA |  |  |
+| `com_insert` | INSERT Statements (excl. INSERT ... SELECT) | NA |  |  |
+| `com_insert_select` | INSERT ... SELECT Statements | NA |  |  |
+| `com_load` | LOAD DATA Statements | NA |  |  |
+| `com_lock_tables` | LOCK TABLES Statements | NA |  |  |
+| `com_prepare_sql` | PREPARE Statements | NA |  |  |
+| `com_replace` | REPLACE Statements (excl. REPLACE ... SELECT) | NA |  |  |
+| `com_replace_select` | REPLACE ... SELECT Statements | NA |  |  |
+| `com_reset` | RESET Statements | NA |  |  |
+| `com_resignal` | RESIGNAL Statements | NA |  |  |
+| `com_select` | SELECT Statements | NA |  |  |
+| `com_set_option` | SET Statements | NA |  |  |
+| `com_signal` | SIGNAL Statements | NA |  |  |
+| `com_stmt_close` | Prepared Statement Closes | NA |  |  |
+| `com_stmt_execute` | Prepared Statement Executions | NA |  |  |
+| `com_stmt_fetch` | Prepared Statement Fetches | NA |  |  |
+| `com_stmt_prepare` | Prepared Statement Prepares | NA |  |  |
+| `com_stmt_reprepare` | Prepared Statement Automatic Re-prepares | NA |  |  |
+| `com_stmt_reset` | Prepared Statement Resets | NA |  |  |
+| `com_stmt_send_long_data` | Prepared Statement Long Data Sends | NA |  |  |
+| `com_unlock_tables` | UNLOCK TABLES Statements | NA |  |  |
+| `com_update` | UPDATE Statements (single-table) | NA |  |  |
+| `com_update_multi` | UPDATE Statements (multi-table) | NA |  |  |
 
 ### Show Statement Activity (cumulative since server start) (`ShowStatementActivity`), collected every 5 Min
 
@@ -653,46 +796,46 @@ Counts of the server's ShowStatementActivity statements, read as raw SHOW GLOBAL
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `com_show_binlog_events` | Com Show Binlog Events | NA |  |  |
-| `com_show_binlogs` | Com Show Binlogs | NA |  |  |
-| `com_show_charsets` | Com Show Charsets | NA |  |  |
-| `com_show_collations` | Com Show Collations | NA |  |  |
-| `com_show_create_db` | Com Show Create Db | NA |  |  |
-| `com_show_create_event` | Com Show Create Event | NA |  |  |
-| `com_show_create_func` | Com Show Create Func | NA |  |  |
-| `com_show_create_proc` | Com Show Create Proc | NA |  |  |
-| `com_show_create_table` | Com Show Create Table | NA |  |  |
-| `com_show_create_trigger` | Com Show Create Trigger | NA |  |  |
-| `com_show_databases` | Com Show Databases | NA |  |  |
-| `com_show_engine_logs` | Com Show Engine Logs | NA |  |  |
-| `com_show_engine_mutex` | Com Show Engine Mutex | NA |  |  |
-| `com_show_engine_status` | Com Show Engine Status | NA |  |  |
-| `com_show_errors` | Com Show Errors | NA |  |  |
-| `com_show_events` | Com Show Events | NA |  |  |
-| `com_show_fields` | Com Show Fields | NA |  |  |
-| `com_show_function_code` | Com Show Function Code | NA |  |  |
-| `com_show_function_status` | Com Show Function Status | NA |  |  |
-| `com_show_grants` | Com Show Grants | NA |  |  |
-| `com_show_keys` | Com Show Keys | NA |  |  |
-| `com_show_binary_log_status` | Com Show Binary Log Status | NA |  |  |
-| `com_show_open_tables` | Com Show Open Tables | NA |  |  |
-| `com_show_plugins` | Com Show Plugins | NA |  |  |
-| `com_show_privileges` | Com Show Privileges | NA |  |  |
-| `com_show_procedure_code` | Com Show Procedure Code | NA |  |  |
-| `com_show_procedure_status` | Com Show Procedure Status | NA |  |  |
-| `com_show_processlist` | Com Show Processlist | NA |  |  |
-| `com_show_profile` | Com Show Profile | NA |  |  |
-| `com_show_profiles` | Com Show Profiles | NA |  |  |
-| `com_show_relaylog_events` | Com Show Relaylog Events | NA |  |  |
-| `com_show_replicas` | Com Show Replicas | NA |  |  |
-| `com_show_replica_status` | Com Show Replica Status | NA |  |  |
-| `com_show_status` | Com Show Status | NA |  |  |
-| `com_show_storage_engines` | Com Show Storage Engines | NA |  |  |
-| `com_show_tables` | Com Show Tables | NA |  |  |
-| `com_show_table_status` | Com Show Table Status | NA |  |  |
-| `com_show_triggers` | Com Show Triggers | NA |  |  |
-| `com_show_variables` | Com Show Variables | NA |  |  |
-| `com_show_warnings` | Com Show Warnings | NA |  |  |
+| `com_show_binlog_events` | SHOW BINLOG EVENTS Statements | NA |  |  |
+| `com_show_binlogs` | SHOW BINARY LOGS Statements | NA |  |  |
+| `com_show_charsets` | SHOW CHARACTER SET Statements | NA |  |  |
+| `com_show_collations` | SHOW COLLATION Statements | NA |  |  |
+| `com_show_create_db` | SHOW CREATE DATABASE Statements | NA |  |  |
+| `com_show_create_event` | SHOW CREATE EVENT Statements | NA |  |  |
+| `com_show_create_func` | SHOW CREATE FUNCTION Statements | NA |  |  |
+| `com_show_create_proc` | SHOW CREATE PROCEDURE Statements | NA |  |  |
+| `com_show_create_table` | SHOW CREATE TABLE Statements | NA |  |  |
+| `com_show_create_trigger` | SHOW CREATE TRIGGER Statements | NA |  |  |
+| `com_show_databases` | SHOW DATABASES Statements | NA |  |  |
+| `com_show_engine_logs` | SHOW ENGINE ... LOGS Statements | NA |  |  |
+| `com_show_engine_mutex` | SHOW ENGINE ... MUTEX Statements | NA |  |  |
+| `com_show_engine_status` | SHOW ENGINE ... STATUS Statements | NA |  |  |
+| `com_show_errors` | SHOW ERRORS Statements | NA |  |  |
+| `com_show_events` | SHOW EVENTS Statements | NA |  |  |
+| `com_show_fields` | SHOW COLUMNS Statements | NA |  |  |
+| `com_show_function_code` | SHOW FUNCTION CODE Statements | NA |  |  |
+| `com_show_function_status` | SHOW FUNCTION STATUS Statements | NA |  |  |
+| `com_show_grants` | SHOW GRANTS Statements | NA |  |  |
+| `com_show_keys` | SHOW INDEX Statements | NA |  |  |
+| `com_show_binary_log_status` | SHOW BINARY LOG STATUS Statements | NA |  |  |
+| `com_show_open_tables` | SHOW OPEN TABLES Statements | NA |  |  |
+| `com_show_plugins` | SHOW PLUGINS Statements | NA |  |  |
+| `com_show_privileges` | SHOW PRIVILEGES Statements | NA |  |  |
+| `com_show_procedure_code` | SHOW PROCEDURE CODE Statements | NA |  |  |
+| `com_show_procedure_status` | SHOW PROCEDURE STATUS Statements | NA |  |  |
+| `com_show_processlist` | SHOW PROCESSLIST Statements | NA |  |  |
+| `com_show_profile` | SHOW PROFILE Statements | NA |  |  |
+| `com_show_profiles` | SHOW PROFILES Statements | NA |  |  |
+| `com_show_relaylog_events` | SHOW RELAYLOG EVENTS Statements | NA |  |  |
+| `com_show_replicas` | SHOW REPLICAS Statements | NA |  |  |
+| `com_show_replica_status` | SHOW REPLICA STATUS Statements | NA |  |  |
+| `com_show_status` | SHOW STATUS Statements | NA |  |  |
+| `com_show_storage_engines` | SHOW ENGINES Statements | NA |  |  |
+| `com_show_tables` | SHOW TABLES Statements | NA |  |  |
+| `com_show_table_status` | SHOW TABLE STATUS Statements | NA |  |  |
+| `com_show_triggers` | SHOW TRIGGERS Statements | NA |  |  |
+| `com_show_variables` | SHOW VARIABLES Statements | NA |  |  |
+| `com_show_warnings` | SHOW WARNINGS Statements | NA |  |  |
 
 ### Transaction Statement Activity (cumulative since server start) (`TransactionStatementActivity`), collected every 5 Min
 
@@ -700,18 +843,18 @@ Counts of the server's TransactionStatementActivity statements, read as raw SHOW
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `com_begin` | Com Begin | NA |  |  |
-| `com_commit` | Com Commit | NA |  |  |
-| `com_release_savepoint` | Com Release Savepoint | NA |  |  |
-| `com_rollback` | Com Rollback | NA |  |  |
-| `com_rollback_to_savepoint` | Com Rollback To Savepoint | NA |  |  |
-| `com_savepoint` | Com Savepoint | NA |  |  |
-| `com_xa_commit` | Com XA Commit | NA |  |  |
-| `com_xa_end` | Com XA End | NA |  |  |
-| `com_xa_prepare` | Com XA Prepare | NA |  |  |
-| `com_xa_recover` | Com XA Recover | NA |  |  |
-| `com_xa_rollback` | Com XA Rollback | NA |  |  |
-| `com_xa_start` | Com XA Start | NA |  |  |
+| `com_begin` | BEGIN / START TRANSACTION Statements | NA |  |  |
+| `com_commit` | COMMIT Statements | NA |  |  |
+| `com_release_savepoint` | RELEASE SAVEPOINT Statements | NA |  |  |
+| `com_rollback` | ROLLBACK Statements | NA |  |  |
+| `com_rollback_to_savepoint` | ROLLBACK TO SAVEPOINT Statements | NA |  |  |
+| `com_savepoint` | SAVEPOINT Statements | NA |  |  |
+| `com_xa_commit` | XA COMMIT Statements | NA |  |  |
+| `com_xa_end` | XA END Statements | NA |  |  |
+| `com_xa_prepare` | XA PREPARE Statements | NA |  |  |
+| `com_xa_recover` | XA RECOVER Statements | NA |  |  |
+| `com_xa_rollback` | XA ROLLBACK Statements | NA |  |  |
+| `com_xa_start` | XA START Statements | NA |  |  |
 
 ### Handler Activity (cumulative since server start) (`HandlerActivity`), collected every 5 Min
 
@@ -719,24 +862,24 @@ Storage engine handler call counts (reads, writes, commits, and rollbacks) from 
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `handler_commit` | Handler Commit | NA |  |  |
-| `handler_delete` | Handler Delete | NA |  |  |
-| `handler_discover` | Handler Discover | NA |  |  |
-| `handler_external_lock` | Handler External Lock | NA |  |  |
-| `handler_mrr_init` | Handler Mrr Init | NA |  |  |
-| `handler_prepare` | Handler Prepare | NA |  |  |
-| `handler_read_first` | Handler Read First | NA |  |  |
-| `handler_read_key` | Handler Read Key | NA |  |  |
-| `handler_read_last` | Handler Read Last | NA |  |  |
-| `handler_read_next` | Handler Read Next | NA |  |  |
-| `handler_read_prev` | Handler Read Prev | NA |  |  |
-| `handler_read_rnd` | Handler Read Rnd | NA |  |  |
-| `handler_read_rnd_next` | Handler Read Rnd Next | NA |  |  |
-| `handler_rollback` | Handler Rollback | NA |  |  |
-| `handler_savepoint` | Handler Savepoint | NA |  |  |
-| `handler_savepoint_rollback` | Handler Savepoint Rollback | NA |  |  |
-| `handler_update` | Handler Update | NA |  |  |
-| `handler_write` | Handler Write | NA |  |  |
+| `handler_commit` | Storage Engine Commits | NA |  |  |
+| `handler_delete` | Row Deletes | NA |  |  |
+| `handler_discover` | Table Discoveries (NDB) | NA |  |  |
+| `handler_external_lock` | Storage Engine External Lock Calls | NA |  |  |
+| `handler_mrr_init` | Engine Multi-Range Read Uses | NA |  |  |
+| `handler_prepare` | Two-Phase Commit Prepares | NA |  |  |
+| `handler_read_first` | Index First-Entry Reads | NA |  |  |
+| `handler_read_key` | Index Lookups | NA |  |  |
+| `handler_read_last` | Index Last-Entry Reads | NA |  |  |
+| `handler_read_next` | Index Next-Row Reads | NA |  |  |
+| `handler_read_prev` | Index Previous-Row Reads | NA |  |  |
+| `handler_read_rnd` | Row Reads by Position | NA |  |  |
+| `handler_read_rnd_next` | Table Scan Next-Row Reads | NA |  |  |
+| `handler_rollback` | Storage Engine Rollbacks | NA |  |  |
+| `handler_savepoint` | Storage Engine Savepoints | NA |  |  |
+| `handler_savepoint_rollback` | Storage Engine Savepoint Rollbacks | NA |  |  |
+| `handler_update` | Row Updates | NA |  |  |
+| `handler_write` | Row Inserts | NA |  |  |
 | `uptime` | Uptime | SECOND |  |  |
 
 ### Instance Activity (cumulative since server start) (`InstanceActivity`), collected every 5 Min
@@ -772,20 +915,20 @@ Connection-level activity counters (aborted clients and connects, bytes transfer
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `aborted_clients` | Aborted Clients | NA |  |  |
-| `aborted_connects` | Aborted Connects | NA |  |  |
-| `bytes_received` | Bytes Received | BYTE |  |  |
-| `bytes_sent` | Bytes Sent | BYTE |  |  |
-| `connections` | Connections | NA |  |  |
-| `locked_connects` | Locked Connects | NA |  |  |
-| `max_execution_time_exceeded` | Max Execution Time Exceeded | NA |  |  |
-| `max_execution_time_set` | Max Execution Time Set | NA |  |  |
-| `max_execution_time_set_failed` | Max Execution Time Set Failed | NA |  |  |
+| `aborted_clients` | Client Connections Aborted | NA |  |  |
+| `aborted_connects` | Failed Connection Attempts | NA |  |  |
+| `bytes_received` | Bytes Received from Clients | BYTE |  |  |
+| `bytes_sent` | Bytes Sent to Clients | BYTE |  |  |
+| `connections` | Connection Attempts | NA |  |  |
+| `locked_connects` | Connection Attempts on Locked Accounts | NA |  |  |
+| `max_execution_time_exceeded` | SELECTs That Exceeded Max Execution Time | NA |  |  |
+| `max_execution_time_set` | SELECTs with a Max Execution Time Set | NA |  |  |
+| `max_execution_time_set_failed` | SELECTs Where Setting Max Execution Time Failed | NA |  |  |
 | `max_used_connections` | Max Used Connections (peak) | NA |  |  |
 | `ongoing_anonymous_transaction_count` | Ongoing Anonymous Transaction Count (current) | NA |  |  |
 | `threads_cached` | Threads Cached (current) | NA |  |  |
 | `threads_connected` | Threads Connected (current) | NA |  |  |
-| `aborted_connects_delta` | Aborted Connects (per 5-min interval) | NA | > 10 | > 50 |
+| `aborted_connects_delta` | Failed Connection Attempts (per 5-min interval) | NA | > 10 | > 50 |
 
 ### Threads Activity (cumulative since server start) (`ThreadsActivity`), collected every 5 Min
 
@@ -797,7 +940,7 @@ Thread pool activity and configuration: cached, connected, and running thread co
 | `threads_connected` | Threads Connected (current) | NA |  |  |
 | `threads_created` | Threads Created | NA |  |  |
 | `threads_running` | Threads Running (current) | NA |  |  |
-| `slow_launch_threads` | Slow Launch Threads | NA |  |  |
+| `slow_launch_threads` | Slow Thread Launches | NA |  |  |
 | `uptime` | Uptime | SECOND |  |  |
 | `max_connections` | Max Connections (setting) | NA |  |  |
 | `thread_handling` | Thread Handling | NA |  |  |
@@ -861,25 +1004,25 @@ Table and temporary-table activity: opened tables and definitions, on-disk vs in
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `created_tmp_disk_tables` | Created Tmp Disk Tables | NA |  |  |
-| `created_tmp_files` | Created Tmp Files | NA |  |  |
-| `created_tmp_tables` | Created Tmp Tables | NA |  |  |
-| `opened_table_definitions` | Opened Table Definitions | NA |  |  |
-| `opened_tables` | Opened Tables | NA |  |  |
+| `created_tmp_disk_tables` | Temporary Tables Created on Disk | NA |  |  |
+| `created_tmp_files` | Temporary Files Created | NA |  |  |
+| `created_tmp_tables` | Temporary Tables Created | NA |  |  |
+| `opened_table_definitions` | Table Definitions Opened | NA |  |  |
+| `opened_tables` | Tables Opened | NA |  |  |
 | `open_table_definitions` | Open Table Definitions (current) | NA |  |  |
 | `open_tables` | Open Tables (current) | NA |  |  |
-| `sort_merge_passes` | Sort Merge Passes | NA |  |  |
-| `sort_range` | Sort Range | NA |  |  |
-| `sort_rows` | Sort Rows | NA |  |  |
-| `sort_scan` | Sort Scan | NA |  |  |
-| `table_locks_immediate` | Table Locks Immediate | NA |  |  |
-| `table_locks_waited` | Table Locks Waited | NA |  |  |
+| `sort_merge_passes` | Merge Passes in Sorts | NA |  |  |
+| `sort_range` | Sorts Using a Range | NA |  |  |
+| `sort_rows` | Rows Sorted | NA |  |  |
+| `sort_scan` | Sorts Using a Table Scan | NA |  |  |
+| `table_locks_immediate` | Table Locks Granted Immediately | NA |  |  |
+| `table_locks_waited` | Table Locks That Waited | NA |  |  |
 | `uptime` | Uptime | SECOND |  |  |
 | `open_files_limit` | Open Files Limit (setting) | NA |  |  |
 | `table_open_cache` | Table Open Cache (setting) | NA |  |  |
-| `created_tmp_tables_delta` | Created Tmp Tables (per 5-min interval) | NA |  |  |
-| `created_tmp_disk_tables_delta` | Created Tmp Disk Tables (per 5-min interval) | NA |  |  |
-| `disk_tmp_table_pct` | Disk Tmp Table Ratio (%, per 5-min interval) | PERCENTAGE | > 25 | > 50 |
+| `created_tmp_tables_delta` | Temporary Tables Created (per 5-min interval) | NA |  |  |
+| `created_tmp_disk_tables_delta` | Temporary Tables Created on Disk (per 5-min interval) | NA |  |  |
+| `disk_tmp_table_pct` | Temporary Tables on Disk (%, per 5-min interval) | PERCENTAGE | > 25 | > 50 |
 
 ### Secure Connections Activity (cumulative since server start) (`SecureConnectionsActivity`), collected every 5 Min
 
@@ -2176,6 +2319,8 @@ Configuration snapshot of the server's Security Accounts settings, captured for 
 | `HAS_MYSQL_SCHEMA_WRITE` | Has mysql Schema Write (0/1: 1 = can write) | NA |  |  |
 | `HAS_EMPTY_PASSWORD` | Has Empty Password (0/1: 1 = empty password) | NA |  |  |
 | `HAS_LOGIN_LOCKOUT` | Has Login Lockout (0/1: 1 = lockout configured) | NA |  |  |
+| `VIA_ROLES` | Privileges Supplied By Roles | NA |  |  |
+| `IS_ROLE` | Used As A Role (0/1: 1 = another account holds it) | NA |  |  |
 
 ### Security Config Ext (`SecurityConfigExt`), configuration snapshot, collected every 24 Hr
 
@@ -2331,7 +2476,7 @@ License state of this plug-in installation, not of the MySQL server: the collect
 
 ### Monitoring Readiness Detail (`readiness_detail`), collected on demand
 
-Monitoring Readiness checks, one row per requirement, keyed by feature section and check: what each feature needs, what is in effect now, and a status of ok, warn, fail or unknown (unknown means the check could not be decided, for example because the monitoring account cannot read what it inspects). The page runs the same checks live; this collection feeds the Overview row and the hourly history.
+Monitoring Readiness checks, one row per requirement, keyed by feature section and check: what each feature needs, what is in effect now, and a status of ok, warn, fail or unknown (unknown means the check could not be decided, for example because the monitoring account cannot read what it inspects). The Monitoring Readiness page runs these checks live when it is opened or refreshed, and nothing is stored. On a database target the hourly readiness_summary collection feeds the Overview row and its history.
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
@@ -2410,16 +2555,54 @@ Single-row figures behind the Indexes page tiles: tables read by full scan with 
 | `unused_note` | Unused Note | NA |  |  |
 | `redundant_note` | Redundant Note | NA |  |  |
 | `totals_note` | Totals Note | NA |  |  |
+| `no_primary_key_tables` | Tables Without a Primary Key | NA |  |  |
+| `auto_increment_near_limit` | Auto-Increment Columns 80 Percent Used or More | NA |  |  |
+| `no_primary_key_note` | No Primary Key Note | NA |  |  |
+| `auto_increment_note` | Auto-Increment Note | NA |  |  |
+
+### Collector Status (`CollectorStatus`), collected every 5 Min
+
+Why each metric group of this target is empty, with the same six status words in every Integration Plumbers plug-in. One row per metric group plus a _Vocabulary legend row (find it by key; it sorts last): Status is OK, NOT_CONFIGURED, NOT_COLLECTED_YET, NO_DATA, COLLECTION_ERROR or DISABLED, and Reason says why in plain text. Collected every 5 minutes, even while the target is down. An entry no collection has refreshed within three default collection intervals (at least 15 minutes) reads NOT_COLLECTED_YET. Read Status first, then Reason. The alert is set on COLLECTION_ERROR.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `MetricGroup` (key) | Metric Group This Row Describes | NA |  |  |
+| `Status` | Status (OK \| NOT_CONFIGURED \| NOT_COLLECTED_YET \| NO_DATA \| ...) | NA |  | matches COLLECTION_ERROR |
+| `Reason` | Reason for the Status (plain text; error number on error) | NA |  |  |
+| `LastAttempt` | Last Collection Attempt (retired: always empty) | NA |  |  |
+| `RowsReturned` | Rows Returned by the Last Collection Attempt (count) | NA |  |  |
+| `LastDurationMs` | Last Collection Duration (ms) | MILLISECONDS |  |  |
+| `ConsecutiveErrors` | Consecutive Collection Errors (count) | NA |  |  |
+| `LastAttemptEpoch` | Last Collection Attempt (Unix epoch seconds; 0 = never) | SECOND |  |  |
+
+### Schema Advisor Findings (`SchemaAdvisor`), collected every 60 Min
+
+The objects behind the index and schema advisor compliance rules, one row per finding, at most 100 per kind: indexes with no reads since the server started (sys.schema_unused_indexes, only while performance_schema table I/O is observed), indexes covered by another index (sys.schema_redundant_indexes), base tables with no primary key, and auto-increment columns past half of their integer type's range. Each row names the object, carries its evidence (server uptime, estimated rows, or percent of range used) and a one-sentence detail. No row means none was returned, or its statement could not be read (see the Index Summary notes). Collected hourly. No alert is set on it: the compliance rules raise the violations.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `advisor_kind` (key) | Finding Kind | NA |  |  |
+| `table_schema` (key) | Schema | NA |  |  |
+| `table_name` (key) | Table | NA |  |  |
+| `object_name` (key) | Index or Column | NA |  |  |
+| `finding` | Finding Present (always 1: a row is a finding) | NA |  |  |
+| `uptime_seconds` | Server Uptime When Read (unused_index rows only) | SECOND |  |  |
+| `table_rows` | Estimated Rows (no_primary_key rows only) | NA |  |  |
+| `next_value` | Next Auto-Increment Value (auto_increment rows only) | NA |  |  |
+| `max_value` | Largest Value the Column Type Holds (auto_increment rows only) | NA |  |  |
+| `used_pct` | Auto-Increment Range Used (%, auto_increment rows only) | PERCENTAGE |  |  |
+| `detail` | Finding Detail | NA |  |  |
 
 ## MySQL InnoDB Cluster (`ip_mysql_cluster`)
 
 ### Response (`Response`), collected every 1 Min
 
-Availability. EM derives the target's Up/Down state from the Status column; a Status below 1 raises the target-down event.
+Availability. EM derives the target's Up/Down state from the Status column; a Status below 1 raises the target-down event. Reason names why the connection failed, and NONE when the target is up.
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
 | `Status` | Status (0/1: 1 = up, 0 = down) | NA |  | < 1 |
+| `Reason` | Reason (NONE \| AUTH_FAILED \| ACCOUNT_LOCKED \| NETWORK \| ...) | NA |  | matches ^(AUTH_FAILED\|ACCOUNT_LOCKED\|PASSWORD_EXPIRED\|KERBEROS_TICKET)$ |
 
 ### Group Replication Members (`GroupMembers`), collected every 5 Min
 
@@ -2523,6 +2706,33 @@ Group Replication certification and consistency-wait activity for the connected 
 | `consistency_after_termination_count` | Consistency Waits, After Termination (since prev. collection) | NA |  |  |
 | `consistency_after_termination_time_us` | Consistency Wait, After Termination (since prev. collection) | MICROSEC |  |  |
 
+### Group Replication Flow Control (`GrFlowControl`), collected every 5 Min
+
+Group Replication flow control, one row per group member as the connected member sees it, from performance_schema.replication_group_member_stats: the certification and applier queue depths, the change since the previous collection in transactions checked, conflicts, remote transactions applied and local transactions proposed or rolled back, and the connected member's group_replication_flow_control_* settings. The settings are on that member's row only. The group has no thresholds; queue-depth alerts come from the GroupMemberStats thresholds (warning 100, critical 1000). Values not collected, including a change over a counter that restarted, are empty, never 0.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `member_id` (key) | Member ID | NA |  |  |
+| `transactions_in_queue` | Transactions Queued for Certification (current) | NA |  |  |
+| `remote_transactions_in_applier_queue` | Remote Transactions in Applier Queue (current) | NA |  |  |
+| `transactions_checked` | Transactions Checked (since prev. collection) | NA |  |  |
+| `conflicts_detected` | Conflicts Detected (since prev. collection) | NA |  |  |
+| `conflict_pct` | Conflicts (% of transactions checked, since prev. collection) | PERCENTAGE |  |  |
+| `remote_transactions_applied` | Remote Transactions Applied (since prev. collection) | NA |  |  |
+| `local_transactions_proposed` | Local Transactions Proposed (since prev. collection) | NA |  |  |
+| `local_transactions_rolled_back` | Local Transactions Rolled Back (since prev. collection) | NA |  |  |
+| `is_connected_member` | Connected Member (0/1: 1 = the member the plug-in reads) | NA |  |  |
+| `flow_control_mode` | Flow Control Mode (QUOTA \| DISABLED; connected member only) | NA |  |  |
+| `flow_control_certifier_threshold` | Flow Control Certifier Threshold (connected member) | NA |  |  |
+| `flow_control_applier_threshold` | Flow Control Applier Threshold (connected member) | NA |  |  |
+| `flow_control_period` | Flow Control Period (seconds; connected member only) | SECOND |  |  |
+| `flow_control_hold_percent` | Flow Control Hold Percent (connected member only) | PERCENTAGE |  |  |
+| `flow_control_release_percent` | Flow Control Release Percent (connected member only) | PERCENTAGE |  |  |
+| `flow_control_member_quota_percent` | Flow Control Member Quota Percent (connected member only) | PERCENTAGE |  |  |
+| `flow_control_min_quota` | Flow Control Min Quota (connected member) | NA |  |  |
+| `flow_control_min_recovery_quota` | Flow Control Min Recovery Quota (connected member) | NA |  |  |
+| `flow_control_max_quota` | Flow Control Max Quota (connected member) | NA |  |  |
+
 ### Backup Source (`BackupSource`), collected every 15 Min
 
 Which cluster member the most recent successful backup was taken from, and whether that member is still online in the group. Reads MySQL Enterprise Backup's mysql.backup_history joined against Group Replication membership; Percona XtraBackup backups are reported without member identity because PERCONA_SCHEMA.xtrabackup_history does not record it.
@@ -2536,58 +2746,39 @@ Which cluster member the most recent successful backup was taken from, and wheth
 | `last_success_end_time` | Last Successful Backup End Time | NA |  |  |
 | `tool` | Backup Tool | NA |  |  |
 
-## MySQL InnoDB ClusterSet (`ip_mysql_clusterset`)
+### Cluster Routers (`ClusterRouters`), collected every 15 Min
 
-### Response (`Response`), collected every 1 Min
-
-Availability. EM derives the target's Up/Down state from the Status column; a Status below 1 raises the target-down event.
+The MySQL Routers bootstrapped against this cluster, keyed by the Router's id in the InnoDB Cluster metadata (mysql_innodb_cluster_metadata.v2_routers): label, address, version, last check-in and the registered REST API port. A Router bootstrapped against a ClusterSet is not listed here; it is listed by ClusterSet Routers on the ClusterSet target. last_check_in is the time the Router last registered, not a liveness signal.
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `Status` | Status (up/down) | NA |  | < 1 |
+| `router_id` (key) | Router ID | NA |  |  |
+| `router_label` | Router Label (address::name) | NA |  |  |
+| `address` | Address | NA |  |  |
+| `version` | Router Version | NA |  |  |
+| `last_check_in` | Last Check-In | NA |  |  |
+| `rest_port` | Registered REST API Port (TCP port number) | NA |  |  |
 
-### ClusterSet Health (`ClusterSetHealth`), collected every 5 Min
+### Cluster Health (`ClusterHealth`), collected every 5 Min
 
-Single-row alertable ClusterSet health composite. Runs mysqlsh AdminAPI (clusterSet.status) from the agent host; requires mysqlsh on the agent's PATH. dr_promotion_ready is 1 when the ClusterSet can be failed over, 0 when a readiness check ran and failed, and -1 when readiness was not assessed (the repository rollup, or MySQL Shell could not be used), with health_status READY, NOT_READY or UNKNOWN to match; under a network partition the Shell reports HEALTHY with the replication channel CONNECTING, which this metric surfaces as not promotion-ready.
-
-| Column | Label | Unit | Warning | Critical |
-|---|---|---|---|---|
-| `health_source` | Health Source (ADMINAPI \| REPOSITORY_ROLLUP \| UNAVAILABLE) | NA |  |  |
-| `fallback_reason` | Fallback Reason (MYSQLSH_NOT_FOUND \| AUTH_FAILED \| ...) | NA | matches ^(AUTH_FAILED\|TIMEOUT\|UNREACHABLE\|MEMBER_UNREACHABLE\|KERBEROS_TICKET\|KERBEROS_CONFIG_UNREADABLE\|TLS_TRUSTSTORE_REQUIRED\|PARSE_FAILED)$ |  |
-| `primary_healthy` | Primary Healthy (0/1: 1=yes, 0=no; -1=not assessed) | NA |  |  |
-| `replica_clusters_healthy` | Replica Clusters Healthy (0/1: 1=yes, 0=no; -1=not assessed) | NA |  |  |
-| `replication_channel_ok` | Replication Channel OK (0/1: 1=yes, 0=no; -1=not assessed) | NA |  |  |
-| `gtid_lag` | GTID Lag (transactions behind; -1 not assessed) | NA |  |  |
-| `errant_gtid_count` | Errant GTID Count (transactions; -1 not assessed) | NA |  |  |
-| `dr_promotion_ready` | DR Promotion Ready (1 ready \| 0 check failed \| -1 not assessed) | NA |  | = 0 |
-| `replica_cluster_count` | Replica Cluster Count (-1 not assessed) | NA |  |  |
-| `domain_name` | Domain Name | NA |  |  |
-| `primary_cluster` | Primary Cluster | NA |  |  |
-| `global_primary_instance` | Global Primary Instance | NA |  |  |
-| `status` | Status | NA |  |  |
-| `status_text` | Status Text | NA |  |  |
-| `health_status` | Health Status (READY \| NOT_READY \| UNKNOWN) | NA |  |  |
-
-### ClusterSet Clusters (`ClusterSetClusters`), collected every 5 Min
-
-Per-cluster ClusterSet detail, keyed by cluster name: role, status, replication status, and GTID consistency versus the primary. Runs mysqlsh AdminAPI (clusterSet.status) from the agent host; requires mysqlsh on the agent's PATH.
+Single-row cluster status and fault tolerance as MySQL Shell reports them. Runs mysqlsh AdminAPI (dba.getCluster().status()) from the agent host; requires mysqlsh on the agent's PATH. cluster_status is MySQL Shell's own status word and fault_tolerance groups it into the value the threshold reads (OK, PARTIAL, NO_TOLERANCE, NO_QUORUM, OFFLINE, ERROR, UNREACHABLE, INVALIDATED, FENCED_WRITES, OTHER, ASSESSMENT_FAILED or NOT_ASSESSED). member_count is the members configured in the cluster metadata and online_member_count the ones MySQL Shell reports ONLINE, so a cleanly stopped member, which Group Summary no longer lists, still counts as configured here. When MySQL Shell cannot be used the row reads health_source UNAVAILABLE, the cause in fallback_reason, both counts -1, and fault_tolerance ASSESSMENT_FAILED (a fault to fix) or NOT_ASSESSED (MySQL Shell absent).
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
-| `cluster_name` (key) | Cluster | NA |  |  |
-| `cluster_role` | Role (PRIMARY \| REPLICA) | NA |  |  |
-| `global_status` | Global Status (OK \| OK_NOT_REPLICATING = stopped \| NOT_OK \| ...) | NA |  |  |
-| `cluster_set_replication_status` | ClusterSet Replication (OK \| STOPPED \| ...; blank on primary) | NA |  |  |
-| `transaction_set_consistency_status` | Transaction Set Consistency (OK \| INCONSISTENT \| UNAVAILABLE) | NA |  |  |
-| `missing_gtid_count` | Missing Transactions | NA |  |  |
-| `errant_gtid_count` | Errant Transactions | NA |  |  |
+| `health_source` | Assessed By (ADMINAPI \| UNAVAILABLE) | NA |  |  |
+| `fallback_reason` | Why Not MySQL Shell (NONE \| MYSQLSH_NOT_FOUND \| ...) | NA | matches ^(AUTH_FAILED\|TIMEOUT\|UNREACHABLE\|MEMBER_UNREACHABLE\|GROUP_REPLICATION_INACTIVE\|KERBEROS_TICKET\|KERBEROS_CONFIG_UNREADABLE\|TLS_TRUSTSTORE_REQUIRED\|TLS_VERIFY_FAILED\|PARSE_FAILED)$ |  |
+| `cluster_name` | Cluster | NA |  |  |
+| `cluster_status` | Cluster Status (OK \| OK_PARTIAL \| NO_QUORUM \| ...) | NA |  |  |
+| `cluster_status_text` | Cluster Status Text | NA |  |  |
+| `fault_tolerance` | Fault Tolerance (OK \| PARTIAL \| NO_TOLERANCE \| NO_QUORUM \| ...) | NA | matches ^(NO_TOLERANCE\|PARTIAL\|UNREACHABLE\|INVALIDATED\|FENCED_WRITES\|OTHER\|ASSESSMENT_FAILED)$ | matches ^(NO_QUORUM\|OFFLINE\|ERROR)$ |
+| `member_count` | Configured Members (-1=not assessed) | NA |  |  |
+| `online_member_count` | Online Members (-1=not assessed) | NA |  |  |
 | `primary_instance` | Primary Instance | NA |  |  |
-| `missing_gtid_set` | Missing GTID Set | NA |  |  |
-| `errant_gtid_set` | Errant GTID Set | NA |  |  |
+| `topology_mode` | Topology Mode (Single-Primary \| Multi-Primary) | NA |  |  |
 
 ### Monitoring Readiness Detail (`readiness_detail`), collected on demand
 
-Monitoring Readiness checks, one row per requirement, keyed by feature section and check: what each feature needs, what is in effect now, and a status of ok, warn, fail or unknown (unknown means the check could not be decided, for example because the monitoring account cannot read what it inspects). The page runs the same checks live; this collection feeds the Overview row and the hourly history.
+Monitoring Readiness checks, one row per requirement, keyed by feature section and check: what each feature needs, what is in effect now, and a status of ok, warn, fail or unknown (unknown means the check could not be decided, for example because the monitoring account cannot read what it inspects). The Monitoring Readiness page runs these checks live when it is opened or refreshed, and nothing is stored. On a database target the hourly readiness_summary collection feeds the Overview row and its history.
 
 | Column | Label | Unit | Warning | Critical |
 |---|---|---|---|---|
@@ -2601,3 +2792,264 @@ Monitoring Readiness checks, one row per requirement, keyed by feature section a
 | `status` | Status (ok \| warn \| fail \| unknown) | NA |  |  |
 | `fixable` | Fixable by the Plug-in (0/1: always 0 in this release) | NA |  |  |
 | `detail` | Detail and Suggested Fix | NA |  |  |
+
+### Collector Status (`CollectorStatus`), collected every 5 Min
+
+Why each metric group of this target is empty, with the same six status words in every Integration Plumbers plug-in. One row per metric group plus a _Vocabulary legend row (find it by key; it sorts last): Status is OK, NOT_CONFIGURED, NOT_COLLECTED_YET, NO_DATA, COLLECTION_ERROR or DISABLED, and Reason says why in plain text. Collected every 5 minutes, even while the target is down. An entry no collection has refreshed within three default collection intervals (at least 15 minutes) reads NOT_COLLECTED_YET. Read Status first, then Reason. The alert is set on COLLECTION_ERROR.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `MetricGroup` (key) | Metric Group This Row Describes | NA |  |  |
+| `Status` | Status (OK \| NOT_CONFIGURED \| NOT_COLLECTED_YET \| NO_DATA \| ...) | NA |  | matches COLLECTION_ERROR |
+| `Reason` | Reason for the Status (plain text; error number on error) | NA |  |  |
+| `LastAttempt` | Last Collection Attempt (retired: always empty) | NA |  |  |
+| `RowsReturned` | Rows Returned by the Last Collection Attempt (count) | NA |  |  |
+| `LastDurationMs` | Last Collection Duration (ms) | MILLISECONDS |  |  |
+| `ConsecutiveErrors` | Consecutive Collection Errors (count) | NA |  |  |
+| `LastAttemptEpoch` | Last Collection Attempt (Unix epoch seconds; 0 = never) | SECOND |  |  |
+
+## MySQL InnoDB ClusterSet (`ip_mysql_clusterset`)
+
+### Response (`Response`), collected every 1 Min
+
+Availability. EM derives the target's Up/Down state from the Status column; a Status below 1 raises the target-down event. Reason names why the connection failed, and NONE when the target is up.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `Status` | Status (up/down) | NA |  | < 1 |
+| `Reason` | Reason (NONE \| AUTH_FAILED \| ACCOUNT_LOCKED \| NETWORK \| ...) | NA |  | matches ^(AUTH_FAILED\|ACCOUNT_LOCKED\|PASSWORD_EXPIRED\|KERBEROS_TICKET)$ |
+
+### ClusterSet Health (`ClusterSetHealth`), collected every 5 Min
+
+Single-row alertable ClusterSet health composite. Runs mysqlsh AdminAPI (clusterSet.status) from the agent host; requires mysqlsh on the agent's PATH. dr_promotion_ready is 1 when the ClusterSet can be failed over, 0 when a readiness check ran and failed, and -1 when readiness was not assessed (the repository rollup, or MySQL Shell could not be used), with health_status READY, NOT_READY or UNKNOWN to match; under a network partition the Shell reports HEALTHY with the replication channel CONNECTING, which this metric surfaces as not promotion-ready. replica_clusters_complete is 1 when no replica cluster is missing a member, 0 when MySQL Shell reports one with a member that is not ONLINE (which closes dr_promotion_ready), and -1 when it was not assessed.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `health_source` | Health Source (ADMINAPI \| JDBC_METADATA \| REPOSITORY_ROLLUP) | NA |  |  |
+| `fallback_reason` | Fallback Reason (MYSQLSH_NOT_FOUND \| AUTH_FAILED \| ...) | NA | matches ^(AUTH_FAILED\|TIMEOUT\|UNREACHABLE\|MEMBER_UNREACHABLE\|KERBEROS_TICKET\|KERBEROS_CONFIG_UNREADABLE\|TLS_TRUSTSTORE_REQUIRED\|TLS_VERIFY_FAILED\|PARSE_FAILED)$ |  |
+| `primary_healthy` | Primary Healthy (0/1: 1=yes, 0=no; -1=not assessed) | NA |  |  |
+| `replica_clusters_healthy` | Replica Clusters Healthy (0/1: 1=yes, 0=no; -1=not assessed) | NA |  |  |
+| `replication_channel_ok` | Replication Channel OK (0/1: 1=yes, 0=no; -1=not assessed) | NA |  |  |
+| `gtid_lag` | GTID Lag (transactions behind; -1 not assessed) | NA |  |  |
+| `errant_gtid_count` | Errant GTID Count (transactions; -1 not assessed) | NA |  |  |
+| `dr_promotion_ready` | DR Promotion Ready (1 ready \| 0 check failed \| -1 not assessed) | NA |  | = 0 |
+| `replica_cluster_count` | Replica Cluster Count (-1 not assessed) | NA |  |  |
+| `domain_name` | Domain Name | NA |  |  |
+| `primary_cluster` | Primary Cluster | NA |  |  |
+| `global_primary_instance` | Global Primary Instance | NA |  |  |
+| `status` | Status | NA |  |  |
+| `status_text` | Status Text | NA |  |  |
+| `health_status` | Health Status (READY \| NOT_READY \| UNKNOWN) | NA |  |  |
+| `health_stale` | Health Stale (0/1: 1=no recent verdict; -1=not assessed) | NA |  |  |
+| `health_stale_since` | Health Stale Since (last verdict, UTC; NONE = not stale) | NA | matches ^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} UTC$ |  |
+| `replica_clusters_complete` | Replica Clusters Complete (1=no member missing; -1=not assessed) | NA |  |  |
+| `time_lag_seconds` | Time Lag (sec, worst replica cluster; -1 not assessed) | SECOND |  |  |
+| `time_lag_status` | Time Lag Status (MEASURED \| CAUGHT_UP \| ...) | NA |  |  |
+
+### ClusterSet Clusters (`ClusterSetClusters`), collected every 5 Min
+
+Per-cluster ClusterSet detail, keyed by cluster name: role, status, replication status, and GTID consistency versus the primary, then the cluster's own status, status text, configured and online member counts and the fault_tolerance value grouped from MySQL Shell's status word (see ClusterHealth on the Cluster target). Runs mysqlsh AdminAPI (clusterSet.status) from the agent host; requires mysqlsh on the agent's PATH. time_lag_seconds is the lag of the clusterset_replication channel in seconds, from the applier's transaction timestamps on the replica cluster's primary, beside the GTID counts; time_lag_status says why it has no value, and clock_skew_seconds is set when the replica cluster's clock is behind the primary's.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `cluster_name` (key) | Cluster | NA |  |  |
+| `cluster_role` | Role (PRIMARY \| REPLICA) | NA |  |  |
+| `global_status` | Global Status (OK \| OK_NOT_REPLICATING = stopped \| NOT_OK \| ...) | NA |  |  |
+| `cluster_set_replication_status` | ClusterSet Replication (OK \| STOPPED \| ...; blank on primary) | NA |  |  |
+| `transaction_set_consistency_status` | Transaction Set Consistency (OK \| INCONSISTENT \| UNAVAILABLE) | NA |  |  |
+| `missing_gtid_count` | Missing Transactions | NA |  |  |
+| `errant_gtid_count` | Errant Transactions | NA |  |  |
+| `primary_instance` | Primary Instance | NA |  |  |
+| `missing_gtid_set` | Missing GTID Set | NA |  |  |
+| `errant_gtid_set` | Errant GTID Set | NA |  |  |
+| `cluster_status` | Cluster Status (OK \| OK_PARTIAL \| NO_QUORUM \| ...) | NA |  |  |
+| `cluster_status_text` | Cluster Status Text | NA |  |  |
+| `fault_tolerance` | Fault Tolerance (OK \| PARTIAL \| NO_TOLERANCE \| NO_QUORUM \| ...) | NA | matches ^(NO_TOLERANCE\|PARTIAL\|UNREACHABLE\|INVALIDATED\|FENCED_WRITES\|OTHER)$ | matches ^(NO_QUORUM\|OFFLINE\|ERROR)$ |
+| `member_count` | Configured Members (-1=not assessed) | NA |  |  |
+| `online_member_count` | Online Members (-1=not assessed) | NA |  |  |
+| `time_lag_seconds` | Time Lag (sec, clusterset_replication channel) | SECOND | > 30 | > 300 |
+| `time_lag_status` | Time Lag Status (MEASURED \| CAUGHT_UP \| ...) | NA | matches ^CLOCK_SKEW$ |  |
+| `clock_skew_seconds` | Clock Skew (sec replica cluster is behind primary) | SECOND |  |  |
+
+### ClusterSet Routers (`ClusterSetRouters`), collected every 15 Min
+
+The MySQL Routers registered in the ClusterSet metadata, keyed by the Router's id (mysql_innodb_cluster_metadata.v2_routers and v2_cs_router_options), with each Router's routing policy. target_cluster is primary for a Router that follows the ClusterSet primary, or the name of the one cluster the Router is pinned to; follows_primary is 1 or 0 to match. A pinned Router keeps routing to its cluster after a ClusterSet promotion. Plain SQL; MySQL Shell is not needed. Rows left by an earlier bootstrap stay until they are removed with clusterSet.removeRouterMetadata(). last_check_in is the time the Router last registered, not a liveness signal.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `router_id` (key) | Router ID | NA |  |  |
+| `router_label` | Router Label (address::name) | NA |  |  |
+| `address` | Address | NA |  |  |
+| `version` | Router Version | NA |  |  |
+| `last_check_in` | Last Check-In | NA |  |  |
+| `rest_port` | Registered REST API Port (TCP port number) | NA |  |  |
+| `target_cluster` | Target Cluster (primary \| cluster name) | NA |  |  |
+| `invalidated_cluster_policy` | Invalidated Cluster Policy (drop_all \| accept_ro) | NA |  |  |
+| `local_cluster` | Local Cluster | NA |  |  |
+| `follows_primary` | Follows Primary (0/1: 1 = target cluster is primary) | NA |  |  |
+
+### Monitoring Readiness Detail (`readiness_detail`), collected on demand
+
+Monitoring Readiness checks, one row per requirement, keyed by feature section and check: what each feature needs, what is in effect now, and a status of ok, warn, fail or unknown (unknown means the check could not be decided, for example because the monitoring account cannot read what it inspects). The Monitoring Readiness page runs these checks live when it is opened or refreshed, and nothing is stored. On a database target the hourly readiness_summary collection feeds the Overview row and its history.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `section` (key) | Feature Section | NA |  |  |
+| `item` (key) | Check Id | NA |  |  |
+| `database_name` | Database Name (blank: one scope per target) | NA |  |  |
+| `label` | Requirement | NA |  |  |
+| `mandatory` | Mandatory (0/1: 1 = required, 0 = optional) | NA |  |  |
+| `required` | Required Value | NA |  |  |
+| `current` | Current Value | NA |  |  |
+| `status` | Status (ok \| warn \| fail \| unknown) | NA |  |  |
+| `fixable` | Fixable by the Plug-in (0/1: always 0 in this release) | NA |  |  |
+| `detail` | Detail and Suggested Fix | NA |  |  |
+
+### Collector Status (`CollectorStatus`), collected every 5 Min
+
+Why each metric group of this target is empty, with the same six status words in every Integration Plumbers plug-in. One row per metric group plus a _Vocabulary legend row (find it by key; it sorts last): Status is OK, NOT_CONFIGURED, NOT_COLLECTED_YET, NO_DATA, COLLECTION_ERROR or DISABLED, and Reason says why in plain text. Collected every 5 minutes, even while the target is down. An entry no collection has refreshed within three default collection intervals (at least 15 minutes) reads NOT_COLLECTED_YET. Read Status first, then Reason. The alert is set on COLLECTION_ERROR.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `MetricGroup` (key) | Metric Group This Row Describes | NA |  |  |
+| `Status` | Status (OK \| NOT_CONFIGURED \| NOT_COLLECTED_YET \| NO_DATA \| ...) | NA |  | matches COLLECTION_ERROR |
+| `Reason` | Reason for the Status (plain text; error number on error) | NA |  |  |
+| `LastAttempt` | Last Collection Attempt (retired: always empty) | NA |  |  |
+| `RowsReturned` | Rows Returned by the Last Collection Attempt (count) | NA |  |  |
+| `LastDurationMs` | Last Collection Duration (ms) | MILLISECONDS |  |  |
+| `ConsecutiveErrors` | Consecutive Collection Errors (count) | NA |  |  |
+| `LastAttemptEpoch` | Last Collection Attempt (Unix epoch seconds; 0 = never) | SECOND |  |  |
+
+## MySQL Router (`ip_mysql_router`)
+
+### Response (`Response`), collected every 1 Min
+
+Availability. EM derives the target's Up/Down state from the Status column; a Status below 1 raises the target-down event. Reason names why the connection failed, and NONE when the target is up.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `Status` | Status (up/down) | NA |  | < 1 |
+
+### Router Status (`RouterStatus`), collected every 5 Min
+
+One row for the Router process, read from the Router REST API (/router/status and /routing/status): version, edition, start time, uptime, and how much of the max_total_connections limit is still free. Uptime is measured on the Router's own clock. An uptime under 600 seconds raises the Router restarted warning, which clears at the first collection after ten minutes.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `version` | Router Version | NA |  |  |
+| `product_edition` | Product Edition | NA |  |  |
+| `hostname` | Router Host Name (as reported by the Router) | NA |  |  |
+| `process_id` | Process ID (operating system) | NA |  |  |
+| `time_started` | Started At (UTC, ISO 8601) | NA |  |  |
+| `uptime_seconds` | Uptime (seconds) | SECOND | < 600 |  |
+| `current_total_connections` | Client Connections (current, all routes) | NA |  |  |
+| `max_total_connections` | Maximum Client Connections (setting, all routes) | NA |  |  |
+| `connection_headroom_pct` | Connection Headroom (% of the maximum still free) | PERCENTAGE | < 10 | < 2 |
+
+### Metadata Cache (`MetadataCache`), collected every 1 Min
+
+One row per metadata cache: how fresh the topology the Router routes on is. The staleness alert is set on seconds_since_last_success, measured on the Router's own clock, and the failing-refresh alert on refresh_failed_delta. The Router REST API reports an unreachable metadata server and a locked or denied metadata account identically; the Router log names the cause. last_refresh_host is informational and can keep naming a server that is no longer reachable.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `metadata_name` (key) | Metadata Cache Name | NA |  |  |
+| `ttl_ms` | Refresh Interval (TTL, ms) | MILLISECONDS |  |  |
+| `refresh_succeeded` | Successful Refreshes (since Router start) | NA |  |  |
+| `refresh_failed` | Failed Refreshes (since Router start) | NA |  |  |
+| `seconds_since_last_success` | Time Since Last Successful Refresh (seconds) | SECOND | > 60 | > 300 |
+| `last_refresh_host` | Last Refresh Server Host | NA |  |  |
+| `last_refresh_port` | Last Refresh Server Port (TCP port number) | NA |  |  |
+| `cluster_name` | Cluster Name | NA |  |  |
+| `clusterset_name` | ClusterSet Name | NA |  |  |
+| `node_count` | Cluster Members Known to the Router | NA |  |  |
+| `refresh_failed_delta` | Failed Refreshes (per 1-min interval) | NA | > 0 |  |
+
+### Routes (`Routes`), collected every 1 Min
+
+One row per route: listening port, protocol, routing strategy, whether the route is alive, its destination count and its connections. The Router REST port keeps answering after the Router has closed its routing ports, so the target stays Up in that state and is_alive and destination_count raise the alert. blocked_hosts counts client hosts the route refuses after max_connect_errors failed handshakes; a block lasts until the Router restarts.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `route_name` (key) | Route Name | NA |  |  |
+| `protocol` | Protocol (classic \| x) | NA |  |  |
+| `bind_port` | Listening Port (TCP port number) | NA |  |  |
+| `routing_strategy` | Routing Strategy | NA |  |  |
+| `is_alive` | Route Alive (0/1: 1 = alive, 0 = not alive) | NA |  | < 1 |
+| `active_connections` | Active Connections (current) | NA |  |  |
+| `total_connections` | Connections Routed (since Router start) | NA |  |  |
+| `blocked_hosts` | Blocked Client Hosts (current) | NA | > 0 |  |
+| `max_connect_errors` | Max Connect Errors (setting) | NA |  |  |
+| `destination_count` | Destinations (current) | NA |  | < 1 |
+| `connections_per_min` | Connections Routed (per 1-min interval) | NA |  |  |
+
+### Route Destinations (`RouteDestinations`), collected every 5 Min
+
+One row per destination of each route, with the role and cluster of that server taken from the Router's metadata cache. X Protocol routes list the X Protocol port of the member.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `route_name` (key) | Route Name | NA |  |  |
+| `destination` (key) | Destination (host:port) | NA |  |  |
+| `address` | Destination Host | NA |  |  |
+| `port` | Destination Port (TCP port number) | NA |  |  |
+| `role_hint` | Member Role (PRIMARY \| SECONDARY) | NA |  |  |
+| `cluster_name` | Cluster Name | NA |  |  |
+
+### Route Connections (real time) (`RouteConnections`), collected on demand
+
+Open client connections per route, read live from the Router when a console page asks; nothing is stored in the repository. At most 500 rows are returned.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `route_name` (key) | Route Name | NA |  |  |
+| `source_address` (key) | Client Address (host:port) | NA |  |  |
+| `time_started` (key) | Connected At (UTC, ISO 8601) | NA |  |  |
+| `destination_address` | Server Address (host:port) | NA |  |  |
+| `bytes_from_server` | Data from Server (bytes) | BYTE |  |  |
+| `bytes_to_server` | Data to Server (bytes) | BYTE |  |  |
+
+### Router Topology (`RouterTopology`), collected every 5 Min
+
+One row per cluster member in the topology the Router has cached, with the member role and, for a ClusterSet, the role of its cluster.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `member` (key) | Member (host:port) | NA |  |  |
+| `hostname` | Member Host | NA |  |  |
+| `port` | Member Port (TCP port number) | NA |  |  |
+| `cluster_name` | Cluster Name | NA |  |  |
+| `clusterset_name` | ClusterSet Name | NA |  |  |
+| `member_role` | Member Role (PRIMARY \| SECONDARY) | NA |  |  |
+| `cluster_role` | Cluster Role (PRIMARY \| REPLICA) | NA |  |  |
+
+### Monitoring Readiness Detail (`readiness_detail`), collected on demand
+
+Monitoring Readiness checks, one row per requirement, keyed by feature section and check: what each feature needs, what is in effect now, and a status of ok, warn, fail or unknown (unknown means the check could not be decided, for example because the monitoring account cannot read what it inspects). The Monitoring Readiness page runs these checks live when it is opened or refreshed, and nothing is stored. On a database target the hourly readiness_summary collection feeds the Overview row and its history.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `section` (key) | Feature Section | NA |  |  |
+| `item` (key) | Check Id | NA |  |  |
+| `database_name` | Database Name (blank: one scope per target) | NA |  |  |
+| `label` | Requirement | NA |  |  |
+| `mandatory` | Mandatory (0/1: 1 = required, 0 = optional) | NA |  |  |
+| `required` | Required Value | NA |  |  |
+| `current` | Current Value | NA |  |  |
+| `status` | Status (ok \| warn \| fail \| unknown) | NA |  |  |
+| `fixable` | Fixable by the Plug-in (0/1: always 0 in this release) | NA |  |  |
+| `detail` | Detail and Suggested Fix | NA |  |  |
+
+### Collector Status (`CollectorStatus`), collected every 5 Min
+
+Why each metric group of this target is empty, with the same six status words in every Integration Plumbers plug-in. One row per metric group plus a _Vocabulary legend row (find it by key; it sorts last): Status is OK, NOT_CONFIGURED, NOT_COLLECTED_YET, NO_DATA, COLLECTION_ERROR or DISABLED, and Reason says why in plain text. Collected every 5 minutes, even while the target is down. An entry no collection has refreshed within three default collection intervals (at least 15 minutes) reads NOT_COLLECTED_YET. Read Status first, then Reason. The alert is set on COLLECTION_ERROR.
+
+| Column | Label | Unit | Warning | Critical |
+|---|---|---|---|---|
+| `MetricGroup` (key) | Metric Group This Row Describes | NA |  |  |
+| `Status` | Status (OK \| NOT_CONFIGURED \| NOT_COLLECTED_YET \| NO_DATA \| ...) | NA |  | matches COLLECTION_ERROR |
+| `Reason` | Reason for the Status (plain text; error number on error) | NA |  |  |
+| `LastAttempt` | Last Collection Attempt (retired: always empty) | NA |  |  |
+| `RowsReturned` | Rows Returned by the Last Collection Attempt (count) | NA |  |  |
+| `LastDurationMs` | Last Collection Duration (ms) | MILLISECONDS |  |  |
+| `ConsecutiveErrors` | Consecutive Collection Errors (count) | NA |  |  |
+| `LastAttemptEpoch` | Last Collection Attempt (Unix epoch seconds; 0 = never) | SECOND |  |  |
