@@ -79,7 +79,7 @@ Seventeen console pages present a database, and six an instance, starting with a
 
 | Component | Supported |
 | :--- | :--- |
-| Oracle Enterprise Manager | 13.5 and 24ai |
+| Oracle Enterprise Manager | 13.5 and 24ai. 13.5 is supported up to this release, 13.5.4.0.0, and not built for releases after it (note below) |
 | IBM Db2 LUW | **12.1**, certified at the Comprehensive level, and **11.5**, certified at the Basic level. Every metric collects on both; the level is the certification label Enterprise Manager shows in its plug-in catalog |
 | Db2 LUW 11.1 and below | Not supported |
 | Db2 topology | Single-partition and **partitioned (DPF)** databases. pureScale: member and CF health only, implemented, not lab-certified. Db2 for z/OS is not supported |
@@ -92,6 +92,8 @@ Seventeen console pages present a database, and six an instance, starting with a
 **The plug-in does not require a matching driver.** The JDBC driver (type-4, `db2jcc4.jar`) is bundled and connects to both supported versions; see [Prerequisites](prerequisites.md#jdbc-driver).
 
 **Enterprise Manager platform maturity.** Both builds come from the same source and carry the same features. The GA builds were verified the same way on each line: live deployment on an Enterprise Manager OMS and its agents, live Db2 collection, end-to-end licensing, and a walk through every console page, on Enterprise Manager 24ai and on Enterprise Manager 13.5. Install whichever matches your OMS; neither line is a preview of the other. Two features need Enterprise Manager 24ai: the runbooks ([Alerts and templates](alerts-and-templates.md#runbooks)) and the MCP server.
+
+> **Note:** **Enterprise Manager 13.5 support ends with this release.** 13.5.4.0.0, the first update of the GA release, is the last build of the plug-in for Enterprise Manager 13.5, because Oracle's Extended Support for Enterprise Manager 13.5 ends on 2026-12-31. Releases after it are built for Enterprise Manager 24ai only. Plan the move of your Enterprise Manager to 24ai before then.
 
 ## Release status {#release-status}
 
