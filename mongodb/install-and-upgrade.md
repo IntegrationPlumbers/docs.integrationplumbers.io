@@ -21,7 +21,7 @@ For Enterprise Manager 13.5 the release is `ip.em.xmgb 13.5.9.<n>.0 (EM 13.5)`, 
 
 Before you import the OPAR, verify the files as [Verify the download](#verify) shows, compare the key there with the `cosign.pub` that came with the release, and import nothing that does not verify.
 
-The role script, `create-roles.js`, and the four beta monitoring templates, `ip_mongodb_monitoring_production_<type>_beta_v1.xml`, are not in the release: download them from the [Prerequisites page](prerequisites.md#downloads).
+The role script, `create-roles.js`, the four beta monitoring templates, `ip_mongodb_monitoring_production_<type>_beta_v1.xml`, and the threshold carry-over helper, `threshold-carryover.py` ([Beta to GA: carry your thresholds](#beta-to-ga)), are not in the release: download them from the [Prerequisites page](prerequisites.md#downloads).
 
 ## Verify the download {#verify}
 
@@ -165,7 +165,7 @@ GA (`ip.em.xmgo`) is a different plug-in from the beta (`ip.em.xmgb`), with its 
 
 A GA release can still differ from the beta drop you ran: a Condition can be replaced or its default can move. The plan below checks each threshold against GA's own Conditions and lists any it cannot carry, with the reason.
 
-The helper is `threshold-carryover.py`, shipped as collateral beside the plug-in (its README gives the version). It needs Python 3 only and reads files: it never connects to EM and never changes a threshold.
+The helper is `threshold-carryover.py`, version 1.1.2: download it from the [Prerequisites page](prerequisites.md#downloads) ([threshold-carryover.py](downloads/threshold-carryover.py), sha256 `f86015a25f007ceb68057ef5034fb64f1e4b25792e7c24f29ceb33a9df95eb57`), check its checksum (`sha256sum threshold-carryover.py`, or `shasum -a 256` on macOS), and `python3 -I threshold-carryover.py --version` prints its version. It needs Python 3 only and reads files: it never connects to EM and never changes a threshold.
 
 1. **Export from the beta, read-only.** Keep the beta targets until step 5 is done. The proven route is SQL\*Plus against the EM repository, connected as SYSMAN or as a user granted SELECT on `SYSMAN.MGMT$TARGET_THRESHOLDS`. `sql --sqlplus` prints the whole script: the SET lines a clean spool needs (`pagesize 0`, `linesize 32767`, `trimspool on`, no headings or feedback), the SELECT, and `exit`.
 
@@ -200,4 +200,4 @@ The helper is `threshold-carryover.py`, shipped as collateral beside the plug-in
 
 6. **Retire the beta.** Only now remove the beta targets and undeploy `ip.em.xmgb`.
 
-Lab record: the SQL\*Plus export and the plan ran read-only in our lab on 2026-11-27 against the four beta targets (20 thresholds, none changed from the default, so no import command). On 2026-12-02 the whole procedure, import included, ran there for one changed threshold: warning 80 / critical 95 on `connection_utilisation_pct` of a beta database target (beta 24.1.9.3.0). The export read 12 thresholds and the plan (helper 1.1.0) printed one import command for the target's GA twin (GA 24.1.1.80.0). It ran as printed, and `get_threshold` then read 80 / 95 on the GA target, with GA's own occurrences kept (5; the beta's are 3). Both targets were then set back.
+Lab record: the SQL\*Plus export and the plan ran read-only in our lab on 2026-11-27 against the four beta targets (20 thresholds, none changed from the default, so no import command). Then the whole procedure, import included, ran for one changed threshold: warning 80 / critical 95 on `connection_utilisation_pct` of a beta database target, carried from a beta build to a GA build on an Integration Plumbers lab OMS, 2026-12-02. The export read 12 thresholds and the plan printed one import command for the target's GA twin. It ran as printed, and `get_threshold` then read 80 / 95 on the GA target, with GA's own occurrences kept (5; the beta's are 3). Both targets were then set back.

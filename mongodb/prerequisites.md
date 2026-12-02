@@ -20,13 +20,14 @@ What you need before you install the beta, the monitoring roles and user the plu
 
 ## Downloads {#downloads}
 
-The role script, `create-roles.js` ([below](#run-the-role-script)), and the four beta monitoring templates, `ip_mongodb_monitoring_production_<type>_beta_v1.xml` ([Alerts and templates](alerts-and-templates.md)), are not in the release: download them here.
+The role script, `create-roles.js` ([below](#run-the-role-script)), and the four beta monitoring templates, `ip_mongodb_monitoring_production_<type>_beta_v1.xml` ([Alerts and templates](alerts-and-templates.md)), are not in the release: download them here. So is the threshold carry-over helper for the move to general availability ([Install and upgrade: Beta to GA](install-and-upgrade.md#beta-to-ga)).
 
 - [create-roles.js](downloads/create-roles.js): the monitoring roles and the monitoring user.
 - [ip_mongodb_monitoring_production_database_beta_v1.xml](downloads/ip_mongodb_monitoring_production_database_beta_v1.xml): the Production template for MongoDB Database (Beta).
 - [ip_mongodb_monitoring_production_replica_set_beta_v1.xml](downloads/ip_mongodb_monitoring_production_replica_set_beta_v1.xml): the Production template for MongoDB Replica Set (Beta).
 - [ip_mongodb_monitoring_production_config_server_rs_beta_v1.xml](downloads/ip_mongodb_monitoring_production_config_server_rs_beta_v1.xml): the Production template for MongoDB Config Server Replica Set (Beta).
 - [ip_mongodb_monitoring_production_sharded_cluster_beta_v1.xml](downloads/ip_mongodb_monitoring_production_sharded_cluster_beta_v1.xml): the Production template for MongoDB Sharded Cluster (Beta).
+- [threshold-carryover.py](downloads/threshold-carryover.py): the beta-to-GA threshold carry-over helper, version 1.1.2, sha256 `f86015a25f007ceb68057ef5034fb64f1e4b25792e7c24f29ceb33a9df95eb57`.
 
 ## The monitoring roles and user {#monitoring-roles}
 
