@@ -58,7 +58,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_replset" metric_column="voting_config_issue" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="1">
-         <Message nlsid="ip_mongodb_replica_set_beta_replset_voting_config_cond">Voting configuration fragile: flag %value% (warning %warning_threshold%) on %target%: %voting_members% voting members, %writable_voting_members% data-bearing, %arbiter_count% arbiter(s). Use an odd number of voters, at most one arbiter and no PSA layout.</Message>
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_voting_config_cond">Voting configuration fragile: flag %value% (warning %warning_threshold%) on %target%: voting members %voting_members%, data-bearing %writable_voting_members%, arbiters %arbiter_count%. Use an odd number of voters, at most one arbiter and no PSA layout.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold=" " warn_threshold="1" info_threshold=" "/>

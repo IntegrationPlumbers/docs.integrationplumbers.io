@@ -18,7 +18,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_selfcheck" metric_column="privilege_missing_count" coll_name="mongodb_selfcheck" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="0">
-         <Message nlsid="ip_mongodb_database_beta_selfcheck_priv_cond">Privilege missing: %value% required privilege(s) missing (warning %warning_threshold%) on %target%: %privilege_missing%. Grant the ipMonitor role.</Message>
+         <Message nlsid="ip_mongodb_database_beta_selfcheck_priv_cond">Privilege missing, privileges not granted: %value% (warning %warning_threshold%) on %target%: %privilege_missing%. Grant the ipMonitor role.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold=" " warn_threshold="0" info_threshold=" "/>
@@ -26,7 +26,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_selfcheck" metric_column="tls_cert_days_left" coll_name="mongodb_selfcheck" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="2">
-         <Message nlsid="ip_mongodb_database_beta_selfcheck_cert_cond">TLS certificate expiring: %value% day(s) left (warning %warning_threshold% d, critical %critical_threshold% d) on %target%.</Message>
+         <Message nlsid="ip_mongodb_database_beta_selfcheck_cert_cond">TLS certificate expiring, days left: %value% (warning %warning_threshold% d, critical %critical_threshold% d) on %target%.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold="7" warn_threshold="30" info_threshold=" "/>
@@ -50,7 +50,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_selfcheck" metric_column="profiler_level_observed" coll_name="mongodb_selfcheck" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="1">
-         <Message nlsid="ip_mongodb_database_beta_selfcheck_profiler_level_cond">Profiler left at level 2: level %value% (warning %warning_threshold%) on %target%: %profiler_databases_on% database(s) profiled, level 2 records every operation. Set it to 0 or 1.</Message>
+         <Message nlsid="ip_mongodb_database_beta_selfcheck_profiler_level_cond">Profiler left at level 2: level %value% (warning %warning_threshold%) on %target%; databases profiled: %profiler_databases_on%. Level 2 records every operation. Set it to 0 or 1.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold=" " warn_threshold="2" info_threshold=" "/>
@@ -90,7 +90,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_throughput" metric_column="asserts_regular_msg_delta" coll_name="mongodb_throughput" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="5" is_push="FALSE" condition_operator="0">
-         <Message nlsid="ip_mongodb_database_beta_throughput_asserts_cond">Server assertions increasing: %value% regular and message assert(s) since the previous poll (warning %warning_threshold%) on %target%: %asserts_regular% regular, %asserts_msg% message since start; read the server log.</Message>
+         <Message nlsid="ip_mongodb_database_beta_throughput_asserts_cond">Server assertions increasing, regular and message asserts since the previous poll: %value% (warning %warning_threshold%) on %target%; since start, regular %asserts_regular%, message %asserts_msg%. Read the server log.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold=" " warn_threshold="0" info_threshold=" "/>
@@ -114,7 +114,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_wiredtiger" metric_column="read_queue_length" coll_name="mongodb_wiredtiger" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="5" is_push="FALSE" condition_operator="4">
-         <Message nlsid="ip_mongodb_database_beta_wiredtiger_read_queue_cond">Execution queueing: %value% read operation(s) queued (warning %warning_threshold%, critical %critical_threshold%) on %target%: they wait for an execution ticket.</Message>
+         <Message nlsid="ip_mongodb_database_beta_wiredtiger_read_queue_cond">Execution queueing, read operations queued: %value% (warning %warning_threshold%, critical %critical_threshold%) on %target%: they wait for an execution ticket.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold="100" warn_threshold="10" info_threshold=" "/>
@@ -122,7 +122,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_wiredtiger" metric_column="write_queue_length" coll_name="mongodb_wiredtiger" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="5" is_push="FALSE" condition_operator="4">
-         <Message nlsid="ip_mongodb_database_beta_wiredtiger_write_queue_cond">Execution queueing: %value% write operation(s) queued (warning %warning_threshold%, critical %critical_threshold%) on %target%: they wait for an execution ticket.</Message>
+         <Message nlsid="ip_mongodb_database_beta_wiredtiger_write_queue_cond">Execution queueing, write operations queued: %value% (warning %warning_threshold%, critical %critical_threshold%) on %target%: they wait for an execution ticket.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold="100" warn_threshold="10" info_threshold=" "/>
@@ -146,7 +146,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_locks" metric_column="queue_total" coll_name="mongodb_locks" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="5" is_push="FALSE" condition_operator="4">
-         <Message nlsid="ip_mongodb_database_beta_locks_queue_total_cond">Execution queueing: %value% operation(s) queued for a lock (warning %warning_threshold%, critical %critical_threshold%) on %target%: %queue_readers% readers, %queue_writers% writers.</Message>
+         <Message nlsid="ip_mongodb_database_beta_locks_queue_total_cond">Execution queueing, operations queued for a lock: %value% (warning %warning_threshold%, critical %critical_threshold%) on %target%: readers %queue_readers%, writers %queue_writers%.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold="100" warn_threshold="10" info_threshold=" "/>
@@ -194,7 +194,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_query" metric_column="ttl_invalid_index_skips_delta" coll_name="mongodb_query" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="0">
-         <Message nlsid="ip_mongodb_database_beta_query_ttl_invalid_cond">Invalid TTL index: %value% skip(s) since the previous poll (warning %warning_threshold%) on %target%: the TTL monitor skipped an index it cannot use; check the secondary TTL indexes.</Message>
+         <Message nlsid="ip_mongodb_database_beta_query_ttl_invalid_cond">Invalid TTL index, skips since the previous poll: %value% (warning %warning_threshold%) on %target%: the TTL monitor skipped an index it cannot use; check the secondary TTL indexes.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold=" " warn_threshold="0" info_threshold=" "/>

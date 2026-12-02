@@ -9,10 +9,10 @@ nav_order: 0
 
 ### Oracle Enterprise Manager Plug-in for MongoDB User Guide
 
-*Open Beta · `24.1.9.4.0` for Enterprise Manager 24ai*  
+*Open Beta · `24.1.9.4.0` for Enterprise Manager 24ai · `13.5.9.2.0` for Enterprise Manager 13.5*  
 *December 2026*
 
-This guide covers the **Open Beta** of the MongoDB plug-in, `ip.em.xmgb` **24.1.9.4.0**, for Enterprise Manager 24ai. The beta ships the 24ai edition only; there is no beta build for Enterprise Manager 13.5, whose edition is part of the general-availability work.
+This guide covers the **Open Beta** of the MongoDB plug-in, `ip.em.xmgb`, in two editions built from one source: **24.1.9.4.0** for Enterprise Manager 24ai and **13.5.9.2.0** for Enterprise Manager 13.5 (Release Update 22 or later, while under Oracle support). Each line has its own OPAR, and a 13.5 OMS refuses the 24ai OPAR: install the OPAR built for your line. Everything in this guide applies to both, except where a page says otherwise; [Install and upgrade: Enterprise Manager 13.5](install-and-upgrade.md#em-13-5) has what differs on 13.5.
 
 <details>
 <summary>Legal Notice</summary>
@@ -45,7 +45,7 @@ MongoDB is a registered trademark of MongoDB, Inc. Oracle and Enterprise Manager
 
 Many of us run MongoDB beside Oracle and watch it from a second console, or not at all. This beta brings MongoDB into the Enterprise Manager you already use, so the same people, templates, incident rules and notifications cover both.
 
-**The short version:** this is a read-only beta of the MongoDB plug-in for Enterprise Manager 24ai. It monitors standalone servers, replica sets, config server replica sets and sharded clusters through one least-privilege monitoring account, with no host agent on the MongoDB servers. It is for evaluation outside production, it is supported on a best-effort basis, and moving from it to general availability is a clean install.
+**The short version:** this is a read-only beta of the MongoDB plug-in for Enterprise Manager 24ai and 13.5. It monitors standalone servers, replica sets, config server replica sets and sharded clusters through one least-privilege monitoring account, with no host agent on the MongoDB servers. It is for evaluation outside production, it is supported on a best-effort basis, and moving from it to general availability is a clean install.
 
 What the beta covers, what it does not, and the tested configurations are in the [Open Beta notice, section 5](beta-pre-release.md#5-what-the-beta-covers-and-known-limitations).
 
@@ -56,8 +56,9 @@ This guide uses the **beta** names, because the beta is what ships today. For GA
 | | Beta | GA |
 |---|---|---|
 | Plug-in ID | `ip.em.xmgb` | `ip.em.xmgo` |
-| Version line | `24.1.9.<n>.0`, Enterprise Manager 24ai | `24.1.<n>.<lab>.0`, Enterprise Manager 24ai |
-| OPAR file | `24.1.9.<n>.0_ip.em.xmgb_2000_0.opar` | `24.1.<n>.<lab>.0_ip.em.xmgo_2000_0.opar` |
+| Plug-in name (Plug-ins page) | MongoDB (Beta) | MongoDB |
+| Version line | `24.1.9.<n>.0` (Enterprise Manager 24ai), `13.5.9.<n>.0` (Enterprise Manager 13.5) | `24.1.<n>.<lab>.0` (Enterprise Manager 24ai), `13.5.<n>.<lab>.0` (Enterprise Manager 13.5) |
+| OPAR file | `24.1.9.<n>.0_ip.em.xmgb_2000_0.opar` (24ai), `13.5.9.<n>.0_ip.em.xmgb_2000_0.opar` (13.5) | `24.1.<n>.<lab>.0_ip.em.xmgo_2000_0.opar`, `13.5.<n>.<lab>.0_ip.em.xmgo_2000_0.opar` |
 | Target types | `ip_mongodb_database_beta`, `ip_mongodb_replica_set_beta`, `ip_mongodb_config_server_rs_beta`, `ip_mongodb_sharded_cluster_beta` | the same without `_beta` |
 | Console type names | MongoDB Database (Beta), MongoDB Replica Set (Beta), MongoDB Config Server Replica Set (Beta), MongoDB Sharded Cluster (Beta) | the same without "(Beta)" |
 | Target properties | `<type>_<property>`, for example `ip_mongodb_database_beta_host` | for example `ip_mongodb_database_host` |

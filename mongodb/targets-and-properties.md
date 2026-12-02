@@ -128,6 +128,8 @@ emctl control agent runCollection <set target>:ip_mongodb_replica_set_beta Mongo
 
 Each property name is the type name followed by the suffix shown, for example `ip_mongodb_replica_set_beta_seed_uri`.
 
+`_profiler_show_literals` and `_show_literals` apply to the target, not to an Enterprise Manager user: set to 1, they show query values to everyone who can view the target ([Open Beta notice, known limitation 13](beta-pre-release.md#known-limitations)). Changing them needs Operator rights on the target; for the change to reach the agent (`emcli modify_target ... -on_agent`), the user also needs, by our inference and not yet tested, at least View rights on the target's monitoring agent. Without it, the change lands in the repository only and values stay hidden.
+
 ### A standalone server {#standalone}
 
 One database target. `-host` is the **agent** host that will monitor it, not the MongoDB host:
@@ -159,7 +161,7 @@ Replica-set metrics are read on the current primary. While a set has no primary,
 
 A sharded cluster is several targets: a database target per member, one replica set per shard, its config server replica set, and the cluster itself (read through a `mongos`). Create the monitoring user on every set first ([Run the role script](prerequisites.md#run-the-role-script)), and add the targets in this order, so that each container finds its members:
 
-1. **One database target per member** of every shard and of the config server replica set, as in [A standalone server](#standalone), using the shard-local monitoring user. This is the minimum: every member of every shard and of the config server replica set has its own database target. Plan the agent host for it: in our lab, each database target cost about 0.36 of a CPU core on the agent host (an estimate from launch counts and the average CPU per launch, before the CPU fix). **[Placeholder, CONFIRM: the per-target figure after the collector's CPU fix, measured after that fix is deployed.]**
+1. **One database target per member** of every shard and of the config server replica set, as in [A standalone server](#standalone), using the shard-local monitoring user. This is the minimum: every member of every shard and of the config server replica set has its own database target. Plan the agent host for it: in our lab, each database target costs about 0.15 of a CPU core on the agent host with the collector's CPU fix (24.1.1.80.0), down from about 0.36 before it. The figure is an estimate from launch counts and the measured CPU per launch: 7.9 collector launches a minute per database target × 1.170 CPU-seconds per launch ÷ 60 = 0.154 cores.
 2. **One replica set target per shard** (`ip_mongodb_replica_set_beta`), as in [A replica set](#replica-set). Enterprise Manager links each one to the cluster by its set name and a member.
 3. **The config server replica set target** (`ip_mongodb_config_server_rs_beta`), with its members and its set name in `ip_mongodb_config_server_rs_beta_seed_uri`, as in [A replica set](#replica-set).
 4. **The cluster target,** with a `mongos` as its seed:

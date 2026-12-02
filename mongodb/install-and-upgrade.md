@@ -17,6 +17,8 @@ Your Integration Plumbers contact provides the release. The plug-in is a signed 
 - `24.1.9.<n>.0_ip.em.xmgb_2000_0.opar.sig`, `24.1.9.<n>.0_ip.em.xmgb_2000_0.opar.build-info.txt.sig` and `SHA256SUMS.sig`: a signature for each of the three;
 - `cosign.pub`: the Integration Plumbers release public key that checks those signatures.
 
+For Enterprise Manager 13.5 the release is `ip.em.xmgb 13.5.9.<n>.0 (EM 13.5)`, and its files carry that version, for example `13.5.9.<n>.0_ip.em.xmgb_2000_0.opar`. Wherever this guide writes `24.1.9.<n>.0`, use the 13.5 version on a 13.5 OMS. A 13.5 OMS refuses the 24ai OPAR ([Enterprise Manager 13.5](#em-13-5)).
+
 Before you import the OPAR, verify the files as [Verify the download](#verify) shows, compare the key there with the `cosign.pub` that came with the release, and import nothing that does not verify.
 
 The role script, `create-roles.js`, and the four beta monitoring templates, `ip_mongodb_monitoring_production_<type>_beta_v1.xml`, are not in the release: download them from the [Prerequisites page](prerequisites.md#downloads).
@@ -64,7 +66,7 @@ Self Update never accepts a version string it has already imported, so each drop
 **In the console (recommended):**
 
 1. Open **Setup > Extensibility > Plug-ins**.
-2. Expand the **Databases** folder and select the row named **MongoDB** whose **Plug-in ID** column reads `ip.em.xmgb`. The beta and the general-availability plug-in have the same display name, MongoDB, so check the ID column: the GA row reads `ip.em.xmgo`.
+2. Expand the **Databases** folder and select the row named **MongoDB (Beta)**, whose **Plug-in ID** column reads `ip.em.xmgb`. The general-availability plug-in, if you have it, is the row named **MongoDB**, with the ID `ip.em.xmgo`.
 3. From the **Actions** menu, choose **Deploy On > Management Servers...**, and follow the steps on screen.
 
 Deploying from the console keeps the SYS password off any command line. The deploy may restart the OMS. Once it is done, all four target types are registered.
@@ -111,15 +113,20 @@ The [release notes](whats-new.md#this-drop) say which drops append columns, and 
 
 ## Enterprise Manager 13.5 {#em-13-5}
 
-There is no beta for Enterprise Manager 13.5: the beta ships the 24ai edition only, and this guide covers 24ai. The 13.5 edition is part of the general-availability work, and its install steps come with it.
+The beta ships for Enterprise Manager 13.5 (RU ≥ 22) while under Oracle support, as its own edition: `13.5.9.<n>.0_ip.em.xmgb_2000_0.opar`. The first 13.5 drop is 13.5.9.2.0, beside 24.1.9.4.0 for 24ai. Follow the same steps, on this page and on the [Targets and properties](targets-and-properties.md), [Alerts and templates](alerts-and-templates.md) and [Compliance standards](compliance-standards.md) pages, with the 13.5 version in place of `24.1.9.<n>.0`. For example, the import is `emcli import_update -file=/tmp/13.5.9.<n>.0_ip.em.xmgb_2000_0.opar -omslocal`, and the deploys name `-plugin=ip.em.xmgb:13.5.9.<n>.0`.
+
+- **Use the OPAR built for your line.** A 13.5 OMS refuses the 24ai OPAR; install the OPAR built for your line.
+- **`deploy_plugin_on_server`:** the `-dbUser=SYS -dbPassword=` form shown in [Deploy to the OMS](#deploy-oms) is documented for 13.5 as well. Our lab's 13.5 deploy used the older `-sys_password=` form, which 13.5 also accepts. The bullet there about the interactive password prompt describes EM 24ai.
+- **Tested on 13.5:** in our lab, Enterprise Manager 13.5 Release Update 35 ran the beta. That covered the import and both deploys ([Import and deploy the plug-in](#import-and-deploy)), the monitoring credential and licence key ([Credentials](targets-and-properties.md#credentials)), one target of each type added and collecting ([Add the targets](targets-and-properties.md#add-targets)), and every beta page drawn.
+- **Not exercised on 13.5:** the monitoring-template verbs of [Alerts and templates](alerts-and-templates.md), which are documented in their 24ai form; the compliance checks of [Compliance standards](compliance-standards.md); and the interactive prompt of [Deploy to the OMS](#deploy-oms). The deeper testing was on 24ai.
 
 ## Uninstall {#uninstall}
 
-**Moving to GA?** Carry the thresholds you changed first ([Beta to GA: carry your thresholds](#beta-to-ga); the import step is not yet verified), and keep the beta targets until that is done.
+**Moving to GA?** Carry the thresholds you changed first ([Beta to GA: carry your thresholds](#beta-to-ga); the import step was verified in our lab on 2 December 2026), and keep the beta targets until that is done.
 
 1. **Before anything else, record what you will need again.** Undeploying from an agent deletes every one of the plug-in's targets on that agent, permanently, and a full undeploy deletes every named credential of a credential type the plug-in defines, without a log entry. Note each target's properties and the names of those credentials first.
 2. **Undeploy from every agent, then from the OMS.** The OMS undeploy refuses while any agent still holds the plug-in.
-   - **In the console (recommended):** on **Setup > Extensibility > Plug-ins**, expand **Databases** and select the **MongoDB** row whose **Plug-in ID** reads `ip.em.xmgb` (not `ip.em.xmgo`, the general-availability plug-in of the same name). Choose **Actions > Undeploy From > Management Agent...** for each agent, then **Actions > Undeploy From > Management Servers...**. The **Undeploy From** button on the page's toolbar offers the same two items.
+   - **In the console (recommended):** on **Setup > Extensibility > Plug-ins**, expand **Databases** and select the **MongoDB (Beta)** row, whose **Plug-in ID** reads `ip.em.xmgb` (not the **MongoDB** row, `ip.em.xmgo`, which is the general-availability plug-in). Choose **Actions > Undeploy From > Management Agent...** for each agent, then **Actions > Undeploy From > Management Servers...**. The **Undeploy From** button on the page's toolbar offers the same two items.
    - **With EM CLI (alternative):**
 
      ```
@@ -180,7 +187,7 @@ The helper is `threshold-carryover.py`, shipped as collateral beside the plug-in
    ```sh
    python3 -I threshold-carryover.py plan --export beta-thresholds.txt \
      --beta-collection <beta default_collection> --ga-collection <GA default_collection> \
-     --ga-name rs0-beta=rs0 --ga-name mongo-sa1-27017-beta=mongo-sa1-27017 > plan.txt
+     --ga-name rs0-beta=rs0 --ga-name mongo1-27017-beta=mongo1-27017 > plan.txt
    # add --prevent-override for GA targets in an Administration Group (step 3)
    ```
 
@@ -189,8 +196,8 @@ The helper is `threshold-carryover.py`, shipped as collateral beside the plug-in
    - *NOT CARRIED*, with the reason and the values to set by hand in the console (*Monitoring > Metric and Collection Settings*) if you still want them: GA ships no Condition on that column any more (whether emcli could set one there is not proven, so it is not tried); the operator differs, because GA changed it or because it was changed on the beta target; GA ships only per-key Conditions on the column; or the threshold is **per key** (for one database, index or member). Per-key thresholds are never imported: EM CLI's `-key_columns` form is not proven on EM 24ai.
    - *Import*: one `emcli modify_threshold` per carried threshold. It sets only the values you changed (warning, critical, occurrences); the others keep GA's own default. Not Defined is written `" "`, and a threshold you had locked against template changes carries `-prevent_override='1'`. A `# WARNING` line before a command means the result would pair a warning and a critical that EM calls incoherent (for example a warning above the critical for "Greater Than"); emcli refuses that command, so set both values. A threshold whose value is already GA's default still gets its command, marked as such: it changes nothing unless a template applied in step 3 changed that column.
 
-5. **Import.** *Not yet verified on a lab:* no import command has been run against a GA target yet. Log in to EM CLI as a user with Operator rights on the GA targets, review the *Import* commands and run them. Then run the `get_threshold` commands under *Check* and compare them with the plan.
+5. **Import.** Log in to EM CLI as a user with Operator rights on the GA targets, review the *Import* commands and run them. Then run the `get_threshold` commands under *Check* and compare them with the plan.
 
 6. **Retire the beta.** Only now remove the beta targets and undeploy `ip.em.xmgb`.
 
-Lab record: the SQL\*Plus export and the plan ran read-only in our lab on 2026-11-27 against the four beta targets (20 thresholds, none changed from the default, so no import command); the import step has not been run there.
+Lab record: the SQL\*Plus export and the plan ran read-only in our lab on 2026-11-27 against the four beta targets (20 thresholds, none changed from the default, so no import command). On 2026-12-02 the whole procedure, import included, ran there for one changed threshold: warning 80 / critical 95 on `connection_utilisation_pct` of a beta database target (beta 24.1.9.3.0). The export read 12 thresholds and the plan (helper 1.1.0) printed one import command for the target's GA twin (GA 24.1.1.80.0). It ran as printed, and `get_threshold` then read 80 / 95 on the GA target, with GA's own occurrences kept (5; the beta's are 3). Both targets were then set back.

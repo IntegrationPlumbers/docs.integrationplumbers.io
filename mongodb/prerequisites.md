@@ -9,7 +9,7 @@ What you need before you install the beta, the monitoring roles and user the plu
 
 ## What you need {#what-you-need}
 
-- **Enterprise Manager 24ai (24.1), Release Update 13 or later.** Release Update 13 is the one the beta was tested on.
+- **Enterprise Manager 24ai (24.1), Release Update 13 or later, and 13.5 (RU ≥ 22) while under Oracle support.** The beta was tested on 24ai Release Update 13, and smoke-tested on 13.5 Release Update 35. Use the OPAR built for your line ([Names used in this guide](index.md#names)). [Install and upgrade: Enterprise Manager 13.5](install-and-upgrade.md#em-13-5) has what differs on 13.5.
 - **A Linux x86-64 Management Agent** that can reach every MongoDB host and port you will monitor. It can be remote from the MongoDB hosts.
 - **The beta kit** ([Install and upgrade: the beta kit](install-and-upgrade.md#beta-kit)) and a beta licence key for `ip.em.xmgb`.
 - **EM CLI**, logged in as an Enterprise Manager administrator who can import and deploy plug-ins and add targets.

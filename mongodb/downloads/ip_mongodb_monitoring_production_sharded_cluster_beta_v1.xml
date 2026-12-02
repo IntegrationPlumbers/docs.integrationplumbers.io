@@ -10,7 +10,7 @@
    </Threshold>
    <Threshold metric_name="mongodb_sharding" metric_column="mongos_missing" coll_name="mongodb_sharding" is_enabled="TRUE" add_or_delete="FALSE">
       <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="3" is_push="FALSE" condition_operator="0">
-         <Message nlsid="ip_mongodb_sharded_cluster_beta_sharding_mongos_missing_cond">Missing mongos: %value% of %mongos_total% registered router(s) silent (warning %warning_threshold%) on %target%: no ping to the config servers for over 60 s, three polls running.</Message>
+         <Message nlsid="ip_mongodb_sharded_cluster_beta_sharding_mongos_missing_cond">Missing mongos, registered routers silent: %value% of %mongos_total% (warning %warning_threshold%) on %target%: no ping to the config servers for over 60 s, three polls running.</Message>
          <ClearMessage/>
          <KeyCondition key_value=" " has_wildcard="FALSE"/>
          <ParamValue name=" " crit_threshold=" " warn_threshold="0" info_threshold=" "/>
