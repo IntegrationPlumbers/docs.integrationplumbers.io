@@ -24,3 +24,9 @@ db2:
   status: General Availability
   summary: Db2 for Linux, UNIX, and Windows through the MON_GET table functions, with HADR, storage, locking, and compliance.
   supports: [Db2 LUW 12.1, Db2 LUW 11.5, HADR]
+mongodb:
+  name: MongoDB
+  mark: Mg
+  status: Open Beta
+  summary: Standalone servers, replica sets, config server replica sets, and sharded clusters through one read-only, least-privilege monitoring account.
+  supports: ["MongoDB 7.0, 8.0 and 8.3", Percona Server for MongoDB 8.0, Replica sets and sharded clusters]

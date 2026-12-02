@@ -3,7 +3,7 @@
 # Usage: scripts/lint-changed.sh [<base-ref>]     (default: origin/main)
 #
 # A "touched" product is one with a changed page anywhere under postgresql/, mysql/,
-# mssql/ or db2/ (nested pages such as mysql/ai/*.md count). The WHOLE product
+# mssql/, db2/ or mongodb/ (nested pages such as mysql/ai/*.md count). The WHOLE product
 # directory is then linted, not just the changed pages:
 # a page that was deleted or renamed breaks links in its neighbours, and only the
 # full-directory pass sees that. Products the change does not touch are left
@@ -13,7 +13,7 @@
 set -u
 cd "$(dirname "$0")/.."
 BASE="${1:-origin/main}"
-PRODUCTS="postgresql mysql mssql db2"
+PRODUCTS="postgresql mysql mssql db2 mongodb"
 
 CHANGED="$(git diff --name-only --diff-filter=ACMRD "$BASE...HEAD" -- 2>/dev/null)" || {
   echo "cannot diff against $BASE (fetch it first, or pass a base ref)"; exit 2; }
