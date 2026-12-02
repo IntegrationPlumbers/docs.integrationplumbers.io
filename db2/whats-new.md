@@ -59,6 +59,8 @@ Full detail, with what to do for each, is on [Upgrade notes](upgrade-notes.md#up
 
 The limitations of GA, below, still apply, with two changes: Last month reads daily averages (Last week stays hourly), and a standby without reads on standby, which still reports availability only, now says so on every page.
 
+- **Enterprise Manager 13.5.** This update, 13.5.4.0.0, is the last release built for Enterprise Manager 13.5, because Oracle's Extended Support for it ends on 2026-12-31. Releases after it are built for Enterprise Manager 24ai only ([Supported versions](index.md#supported-versions)).
+
 ## General availability: 24.1.2.0.0 (Enterprise Manager 24ai) / 13.5.3.0.0 (Enterprise Manager 13.5), 2026-10-23 {#update-24-1-2}
 
 *24.1.3.0.0 / 13.5.4.0.0, above, updates this release in place.*
