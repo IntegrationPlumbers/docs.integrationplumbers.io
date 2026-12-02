@@ -1,0 +1,20 @@
+# Navigation for the MongoDB plug-in guide (Open Beta). Rendered on every
+# /mongodb/ page. Mirrors the grouping of db2_nav.yml.
+groups:
+  - name: Start here
+    pages:
+      - { title: "MongoDB Plug-in", url: /mongodb/ }
+      - { title: "Open Beta notice", url: /mongodb/beta-pre-release.html }
+      - { title: "What's new", url: /mongodb/whats-new.html }
+      - { title: "Getting started", url: /mongodb/getting-started.html }
+  - name: Set up
+    pages:
+      - { title: "Prerequisites", url: /mongodb/prerequisites.html }
+      - { title: "Install and upgrade", url: /mongodb/install-and-upgrade.html }
+      - { title: "Targets and properties", url: /mongodb/targets-and-properties.html }
+  - name: Reference
+    pages:
+      - { title: "Alerts and templates", url: /mongodb/alerts-and-templates.html }
+      - { title: "Compliance standards", url: /mongodb/compliance-standards.html }
+      - { title: "Troubleshooting", url: /mongodb/troubleshooting.html }
+      - { title: "Changelog", url: /mongodb/changelog.html }

@@ -25,6 +25,7 @@ FORBID_postgresql='Winter|\bSummer\b|Query Advisor|Plan Capture readiness|encryp
 FORBID_mssql=''
 FORBID_mysql=''
 FORBID_db2=''
+FORBID_mongodb=''
 
 # Approved copy that a lint rule must not silently rewrite. A phrase listed here is
 # blanked before the file is linted, so any OTHER forbidden term on the same line is
@@ -47,6 +48,7 @@ forbid_for() {
     mssql)      printf '%s' "$FORBID_SHARED" ;;
     mysql)      printf '%s' "$FORBID_SHARED" ;;
     db2)        printf '%s' "$FORBID_SHARED" ;;
+    mongodb)    printf '%s' "$FORBID_SHARED" ;;
     *)          printf '%s|%s' "$FORBID_SHARED" "$FORBID_postgresql" ;;
   esac
 }

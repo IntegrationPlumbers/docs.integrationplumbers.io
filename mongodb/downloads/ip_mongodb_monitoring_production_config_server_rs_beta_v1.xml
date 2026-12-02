@@ -1,0 +1,19 @@
+<?xml version = '1.0' encoding = 'UTF-8'?>
+<MonitoringTemplate template_name="IP_MongoDB_Production_Config_Server_RS_Beta_v1" target_type="ip_mongodb_config_server_rs_beta" description="IP MongoDB Production thresholds for the config server RS type" is_public="1" oms_version="24.1.0.0.0" owner="SYSMAN" is_oracle_certified="0" is_default="0" template_version="1" xmlns="http://www.oracle.com/DataCenter/MonitoringTemp">
+   <Threshold metric_name="Response" metric_column="Status" coll_name="Response" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="6">
+         <Message nlsid="ip_mongodb_config_server_rs_beta_response_status_cond">The MongoDB Config Server Replica Set target is down: %Detail%</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold="1" warn_threshold=" " info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset" metric_column="has_primary" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="2" is_push="FALSE" condition_operator="1">
+         <Message nlsid="ip_mongodb_config_server_rs_beta_replset_no_primary_cond">CSRS majority lost: has_primary %value% (0/1; critical %critical_threshold%) on %target%: config server set %set_name% has no primary (%member_count% members, %voting_members% voting); cluster metadata is frozen.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold="0" warn_threshold=" " info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+</MonitoringTemplate>

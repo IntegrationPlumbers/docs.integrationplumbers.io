@@ -1,0 +1,27 @@
+<?xml version = '1.0' encoding = 'UTF-8'?>
+<MonitoringTemplate template_name="IP_MongoDB_Production_Sharded_Cluster_Beta_v1" target_type="ip_mongodb_sharded_cluster_beta" description="IP MongoDB Production thresholds for the sharded cluster type" is_public="1" oms_version="24.1.0.0.0" owner="SYSMAN" is_oracle_certified="0" is_default="0" template_version="1" xmlns="http://www.oracle.com/DataCenter/MonitoringTemp">
+   <Threshold metric_name="Response" metric_column="Status" coll_name="Response" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="6">
+         <Message nlsid="ip_mongodb_sharded_cluster_beta_response_status_cond">The MongoDB Sharded Cluster target is down: %Detail%</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold="1" warn_threshold=" " info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_sharding" metric_column="mongos_missing" coll_name="mongodb_sharding" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="3" is_push="FALSE" condition_operator="0">
+         <Message nlsid="ip_mongodb_sharded_cluster_beta_sharding_mongos_missing_cond">Missing mongos: %value% of %mongos_total% registered router(s) silent (warning %warning_threshold%) on %target%: no ping to the config servers for over 60 s, three polls running.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold=" " warn_threshold="0" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_sharding" metric_column="jumbo_chunks" coll_name="mongodb_sharding" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="0">
+         <Message nlsid="ip_mongodb_sharded_cluster_beta_sharding_jumbo_cond">Jumbo ranges: %value% (warning %warning_threshold%) on %target%: the balancer cannot move them.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold=" " warn_threshold="0" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+</MonitoringTemplate>

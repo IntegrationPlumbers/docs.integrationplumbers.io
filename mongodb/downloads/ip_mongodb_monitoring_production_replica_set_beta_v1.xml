@@ -1,0 +1,115 @@
+<?xml version = '1.0' encoding = 'UTF-8'?>
+<MonitoringTemplate template_name="IP_MongoDB_Production_Replica_Set_Beta_v1" target_type="ip_mongodb_replica_set_beta" description="IP MongoDB Production thresholds for the replica set type" is_public="1" oms_version="24.1.0.0.0" owner="SYSMAN" is_oracle_certified="0" is_default="0" template_version="1" xmlns="http://www.oracle.com/DataCenter/MonitoringTemp">
+   <Threshold metric_name="Response" metric_column="Status" coll_name="Response" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="6">
+         <Message nlsid="ip_mongodb_replica_set_beta_response_status_cond">The MongoDB Replica Set target is down: %Detail%</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold="1" warn_threshold=" " info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset" metric_column="no_primary_secs" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="2" is_push="FALSE" condition_operator="4">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_no_primary_secs_cond">No primary: %value% s without one (warning %warning_threshold% s, critical %critical_threshold% s) on %target%: set %set_name%, %member_count% members, %voting_members% voting; writes fail until one is elected.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold="240" warn_threshold="1" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset" metric_column="primary_changed" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="1">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_primary_changed_cond">Primary changed: primary_changed %value% (warning %warning_threshold%) on %target%: %primary_member% is primary of %set_name% in term %term% (last election reason: %last_election_reason%).</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold=" " warn_threshold="1" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset" metric_column="elections_last_hour" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="0">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_elections_cond">Elections per hour: %value% in the last hour (warning %warning_threshold%, critical %critical_threshold%) on %target%: set %set_name%, last reason %last_election_reason%.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold="30" warn_threshold="3" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset" metric_column="oplog_window_hours" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="5" is_push="FALSE" condition_operator="2">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_oplog_window_cond">Oplog window: %value% h (warning %warning_threshold% h, critical %critical_threshold% h) on %target%: set %set_name% %oplog_rate_basis%; %headroom_basis%.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold="6" warn_threshold="24" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset" metric_column="headroom_alert_hours" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="5" is_push="FALSE" condition_operator="2">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_headroom_cond">Replication headroom: %value% h (warning %warning_threshold% h, critical %critical_threshold% h) on %target%: %headroom_basis%; against a %oplog_window_hours% h oplog window, a member goes RECOVERING when its headroom reaches 0.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold="1" warn_threshold="6" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset" metric_column="flow_control_lagged_alert" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="2" is_push="FALSE" condition_operator="1">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_flow_control_cond">Flow control engaged: isLagged %value% (warning %warning_threshold%) on %target%: the primary %primary_member% throttles writes; majority commit lags %majority_commit_gap_secs% s, target rate %flow_control_target_rate% per second.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold=" " warn_threshold="1" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset" metric_column="voting_config_issue" coll_name="mongodb_replset" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="1">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_voting_config_cond">Voting configuration fragile: flag %value% (warning %warning_threshold%) on %target%: %voting_members% voting members, %writable_voting_members% data-bearing, %arbiter_count% arbiter(s). Use an odd number of voters, at most one arbiter and no PSA layout.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE"/>
+         <ParamValue name=" " crit_threshold=" " warn_threshold="1" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset_member" metric_column="lag_alert_secs" coll_name="mongodb_replset_member" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="5" is_push="FALSE" condition_operator="0">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_member_lag_cond">Replication lag: %value% s, member %member% (warning %warning_threshold% s, critical %critical_threshold% s) on %target%: state %state_str%, sync source %sync_source%.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE" key_column_name="member"/>
+         <ParamValue name=" " crit_threshold="300" warn_threshold="60" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset_member" metric_column="state_severity" coll_name="mongodb_replset_member" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="2" is_push="FALSE" condition_operator="4">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_member_state_cond">Member unusual state: severity %value%, member %member% (warning %warning_threshold%) on %target%: %state_str%, health %health%. Last heartbeat message: %heartbeat_message%</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE" key_column_name="member"/>
+         <ParamValue name=" " crit_threshold=" " warn_threshold="1" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset_member" metric_column="critical_state" coll_name="mongodb_replset_member" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="5" is_push="FALSE" condition_operator="1">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_member_critical_state_cond">Member unusual state: critical state %value%, member %member% (critical %critical_threshold%) on %target%: %state_str% (UNKNOWN, DOWN, ROLLBACK or REMOVED). Last heartbeat message: %heartbeat_message%</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE" key_column_name="member"/>
+         <ParamValue name=" " crit_threshold="1" warn_threshold=" " info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset_member" metric_column="health" coll_name="mongodb_replset_member" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="2" is_push="FALSE" condition_operator="1">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_member_health_cond">Member unusual state: health %value%, member %member% (critical %critical_threshold%) on %target%: it does not answer the set's heartbeats (%state_str%). Last heartbeat message: %heartbeat_message%</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE" key_column_name="member"/>
+         <ParamValue name=" " crit_threshold="0" warn_threshold=" " info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset_member" metric_column="fcv_matches_primary" coll_name="mongodb_replset_member" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="2" is_push="FALSE" condition_operator="1">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_member_fcv_cond">FCV inconsistent across members: matches primary %value% (0/1), member %member% (warning %warning_threshold%) on %target%: it runs featureCompatibilityVersion %fcv%, unlike the primary.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE" key_column_name="member"/>
+         <ParamValue name=" " crit_threshold=" " warn_threshold="0" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+   <Threshold metric_name="mongodb_replset_member" metric_column="rolled_back" coll_name="mongodb_replset_member" is_enabled="TRUE" add_or_delete="FALSE">
+      <KeyValue is_exception="FALSE" simultaneous_actions="FALSE" importance="0" num_occurrences="1" is_push="FALSE" condition_operator="1">
+         <Message nlsid="ip_mongodb_replica_set_beta_replset_member_rollback_cond">Member rolled back: rolled_back %value%, member %member% (warning %warning_threshold%) on %target%: last state transition %last_state_transition%, %transition_ops_killed% operations killed; writes not majority-committed were undone.</Message>
+         <ClearMessage/>
+         <KeyCondition key_value=" " has_wildcard="FALSE" key_column_name="member"/>
+         <ParamValue name=" " crit_threshold=" " warn_threshold="1" info_threshold=" "/>
+      </KeyValue>
+   </Threshold>
+</MonitoringTemplate>
