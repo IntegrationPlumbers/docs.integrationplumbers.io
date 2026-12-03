@@ -174,7 +174,7 @@ A sharded cluster is several targets: a database target per member, one replica 
 
 5. Set the monitoring credential and licence key on every target, each with its own `-target_type`.
 
-On MongoDB 8.0 and later, the database targets on shard members do not collect per-database, per-collection or per-index statistics, and their self-check says why: MongoDB refuses those reads on a shard member without a maintenance-only role the plug-in never asks for. Until the shard members have database targets, the cluster's Monitoring Readiness and License Info pages say that Enterprise Manager holds no database target for its members.
+On MongoDB 8.0 and later, the database targets on shard members do not collect per-database, per-collection or per-index statistics, and their self-check says why: MongoDB refuses those reads on a shard member without a maintenance-only role the plug-in never asks for. From 24.1.9.5.0 and 13.5.9.3.0 they send the member no command that MongoDB refuses there, so they report no collection error and do not raise its `unauthorizedDirectShardOps` counter; 24.1.9.4.0 and 13.5.9.2.0 reported an error every 5 minutes, which the upgrade clears. On MongoDB 7.0.11 to 7.x the counter still grows, because a 7.x shard member counts the per-database reads without refusing them, and Explain run against an 8.0+ shard member is still refused ([Open Beta notice, known limitation 14](beta-pre-release.md#known-limitations)). Until the shard members have database targets, the cluster's Monitoring Readiness and License Info pages say that Enterprise Manager holds no database target for its members.
 
 ### MongoDB Atlas (experimental) {#atlas}
 

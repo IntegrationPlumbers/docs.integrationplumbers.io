@@ -95,7 +95,7 @@ The Queries page shows this statement, and the statement that creates the role, 
 
 **For compliance rule 6,** grant `ipMonitorCompliance` the same way, with `ipMonitorCompliance` as the role. On a sharded cluster, grant it to the shard-local monitoring user on each shard's own primary as well, since a user created through `mongos` does not exist there. Without the role, rule 6 reads `NOT_EVALUATED_PRIVILEGE` and never passes silently.
 
-**If you created `ipMonitorCompliance` with an earlier drop,** check that it grants `viewRole` on every database as well as on the cluster, or rule 6 reads `NOT_EVALUATED_PRIVILEGE` wherever a user holds a custom role. Re-running the role script brings it up to date; the [release notes](whats-new.md#this-drop) give the `updateRole` statement.
+**If you created `ipMonitorCompliance` with an earlier drop,** check that it grants `viewRole` on every database as well as on the cluster, or rule 6 reads `NOT_EVALUATED_PRIVILEGE` wherever a user holds a custom role. Re-running the role script brings it up to date; the [release notes](whats-new.md#drop-24-1-9-4-0) give the `updateRole` statement.
 
 ### Check the privileges {#check-the-privileges}
 

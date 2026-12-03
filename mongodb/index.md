@@ -9,10 +9,10 @@ nav_order: 0
 
 ### Oracle Enterprise Manager Plug-in for MongoDB User Guide
 
-*Open Beta · `24.1.9.4.0` for Enterprise Manager 24ai · `13.5.9.2.0` for Enterprise Manager 13.5*  
+*Open Beta · `24.1.9.5.0` for Enterprise Manager 24ai · `13.5.9.3.0` for Enterprise Manager 13.5*  
 *December 2026*
 
-This guide covers the **Open Beta** of the MongoDB plug-in, `ip.em.xmgb`, in two editions built from one source: **24.1.9.4.0** for Enterprise Manager 24ai and **13.5.9.2.0** for Enterprise Manager 13.5 (Release Update 22 or later, while under Oracle support). Each line has its own OPAR, and a 13.5 OMS refuses the 24ai OPAR: install the OPAR built for your line. Everything in this guide applies to both, except where a page says otherwise; [Install and upgrade: Enterprise Manager 13.5](install-and-upgrade.md#em-13-5) has what differs on 13.5.
+This guide covers the **Open Beta** of the MongoDB plug-in, `ip.em.xmgb`, in two editions built from one source: **24.1.9.5.0** for Enterprise Manager 24ai and **13.5.9.3.0** for Enterprise Manager 13.5 (Release Update 22 or later, while under Oracle support). This drop replaces the first drop, 24.1.9.4.0 and 13.5.9.2.0, and upgrades it in place. Each line has its own OPAR, and a 13.5 OMS refuses the 24ai OPAR: install the OPAR built for your line. Everything in this guide applies to both, except where a page says otherwise; [Install and upgrade: Enterprise Manager 13.5](install-and-upgrade.md#em-13-5) has what differs on 13.5.
 
 <details>
 <summary>Legal Notice</summary>
