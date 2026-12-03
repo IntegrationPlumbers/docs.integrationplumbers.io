@@ -430,7 +430,7 @@ A JSON document that lists the Router's endpoints means the REST port is reachab
 
 **Create a REST user.** The plug-in sends the user name and password as HTTP basic authentication, so create the user in whichever authentication backend the Router's REST realm uses. Create a dedicated user for the plug-in on each Router, one that nothing else uses. The plug-in only reads from the Router, and a dedicated user can be changed or removed without affecting any other client of the REST API.
 
-A bootstrap sets the backend to `metadata_cache`, and the cluster metadata holds no REST account until one is added. A newly bootstrapped Router therefore serves the REST API and accepts no user until you take one of the two paths below. The Router certification ([1.3](index.md#13-supported-mysql-versions-and-platforms)) used the file backend.
+A bootstrap sets the backend to `metadata_cache`, and the cluster metadata holds no REST account until one is added. A newly bootstrapped Router therefore serves the REST API and accepts no user until you take one of the two paths below. The Router certification ([1.3](index.md#13-supported-mysql-versions-and-platforms)) used the file backend. The `metadata_cache` steps below were tested with MySQL Router 8.4.10 on an InnoDB ClusterSet of MySQL 8.4, and with MySQL Router 9.5.0 on an InnoDB ClusterSet of MySQL 9.5.
 
 - **File backend.** The Router's `[http_auth_backend:default_auth_backend]` section names a password file:
 
@@ -448,7 +448,31 @@ A bootstrap sets the backend to `metadata_cache`, and the cluster metadata holds
   ```
 
   The command prompts for the password. It creates the file with mode `0600` if the file does not exist, owned by the user who ran the command, so the second line gives the file to the operating-system user the Router runs as. Restart the Router after you change its configuration file.
-- **`metadata_cache` backend.** The REST accounts are rows of the table `router_rest_accounts` in the cluster metadata schema `mysql_innodb_cluster_metadata`, which the Router reads through the view `v2_router_rest_accounts`. Every Router bootstrapped against that cluster shares them. The plug-in sends the same user name and password whichever backend the Router uses.
+- **`metadata_cache` backend.** The REST accounts are rows of the table `router_rest_accounts` in the cluster metadata schema `mysql_innodb_cluster_metadata`, one row per user and cluster. A Router accepts only the rows of the cluster it routes to, and every Router that routes to that cluster shares them. MySQL documents no command that adds a row, so add it with SQL.
+
+  The row holds the password as a `caching_sha2_password` hash, a format that `mysqlrouter_passwd` does not write. Let MySQL make the hash for a temporary account and copy it. Connect as an administrator to the primary member of the cluster, or in a ClusterSet to the primary member of the primary cluster, and run:
+
+  ```sql
+  CREATE USER 'rest_hash_tmp'@'localhost' IDENTIFIED WITH caching_sha2_password BY '<password>';
+  INSERT INTO mysql_innodb_cluster_metadata.router_rest_accounts
+         (cluster_id, user, authentication_method, authentication_string, privileges)
+  SELECT c.cluster_id, 'router_monitor', 'modular_crypt_format', u.authentication_string, NULL
+    FROM mysql.user u CROSS JOIN mysql_innodb_cluster_metadata.clusters c
+   WHERE u.user = 'rest_hash_tmp' AND u.host = 'localhost';
+  DROP USER 'rest_hash_tmp'@'localhost';
+  ```
+
+  The hash records how many rounds the server used, and MySQL Router reads that number correctly only when the server's `caching_sha2_password_digest_rounds` is between 5000, the default, and 9000. The server writes the number in hexadecimal and the Router reads it as decimal, so the Router refuses a hash made with 10000 rounds or more, and the REST user gets HTTP 401. Check the value on the server before you run the statements:
+
+  ```sql
+  SELECT @@caching_sha2_password_digest_rounds;
+  ```
+
+  If it is higher than 9000, make the hash on any MySQL server that uses the default. The hash holds its own salt and round count, so it can be copied between servers. On that server, create the temporary account, read the hash with `SELECT HEX(authentication_string) FROM mysql.user WHERE user = 'rest_hash_tmp' AND host = 'localhost';` and drop the account. On the primary member, insert the value with `UNHEX('<hex value>')` in place of `u.authentication_string`, selecting from `mysql_innodb_cluster_metadata.clusters` alone.
+
+  The `INSERT` adds the user for every cluster in the metadata. A Router in a ClusterSet routes to the primary cluster, and after a switchover it routes to the new primary cluster and reads that cluster's rows. The Router reads a new or changed row within a few seconds, with no restart. To change the password, delete the user's rows from `router_rest_accounts` and run the three statements again.
+
+  The plug-in sends the same user name and password whichever backend the Router uses.
 
 Enter the same user name and password on the target ([4.1](targets-and-properties.md#41-target-properties)). A Router that refuses them shows a failed **REST user accepted** check on the target's Monitoring Readiness page ([5.4](monitoring-pages.md#54-mysql-router-pages)).
 
