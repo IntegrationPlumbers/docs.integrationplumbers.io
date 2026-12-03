@@ -31,6 +31,20 @@ So "no member rows" on a target that uses a custom role in place of `ipMonitor` 
 
 **Fix.** Grant `ipMonitor`, which holds `clusterMonitor` ([What each role grants](prerequisites.md#what-each-role-grants)), or add the action the message names (`serverStatus`, `getParameter`, `replSetGetStatus`, `replSetGetConfig`) on `{ cluster: true }` to the custom role. Roles replicate within a replica set; on a sharded cluster create them on every shard set and on the config server set as well ([Run the role script](prerequisites.md#run-the-role-script)). The rows return on the next poll.
 
+## Shard member: a code 13 that no role fixes {#shard-member-code-13}
+
+**Symptom.** On a database target for a member of a shard replica set, MongoDB answers a command with code 13 (Unauthorized) and the message "You are connecting to a sharded cluster improperly by connecting directly to a shard", and the member's `shardingStatistics.unauthorizedDirectShardOps` counter rises. Where it shows:
+
+- **Beta 24.1.9.4.0 / 13.5.9.2.0 on MongoDB 8.0 or later:** the database group's collection error every 5 minutes. Fixed in 24.1.9.5.0 / 13.5.9.3.0: upgrade, and the first collection after the agent upgrade clears the error.
+- **Explain Plan On Demand against an 8.0+ shard member:** the job is refused and reports a missing role.
+- **MongoDB 7.0.11 to 7.x:** no error, but the counter grows with every collection, by design.
+
+All three are known limitation 14 of the [Open Beta notice](beta-pre-release.md#5-what-the-beta-covers-and-known-limitations).
+
+**Cause.** This is not a missing privilege. From 8.0, in a cluster of two or more shards, MongoDB refuses an operation on a user database or collection sent straight to a shard member, whatever the user's roles, unless the user holds `directShardOperations`; from 7.0.11 it counts such operations. The sharded figures belong to the cluster target, which reads them through a `mongos`.
+
+**Fix.** Do **not** grant `directShardOperations` to the monitoring account to silence it. The plug-in never needs it (the role script never grants it), and it lets the account operate on a shard behind the cluster's back. Upgrade a 24.1.9.4.0 / 13.5.9.2.0 beta to the current drop, keep the shard members' database targets ([Targets and properties: A sharded cluster](targets-and-properties.md#sharded-cluster)), and run Explain on a replica set or standalone target.
+
 ## Getting support {#support}
 
 Send what you find to support during the beta: the [Open Beta notice, section 6](beta-pre-release.md#6-feedback-and-support-during-the-beta) says where, and what to include.
