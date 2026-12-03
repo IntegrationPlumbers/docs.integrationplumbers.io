@@ -67,7 +67,7 @@ Column names follow a few conventions consistently, so the name usually tells yo
 
 > **Note:** Metric descriptions are console-only. The `<Description>` text the plug-in ships on a metric group appears in the Enterprise Manager console, but Enterprise Manager's MCP server does not pass it to an AI agent: an agent asking about an incident, an event or a metric sees the label, the unit and the value, and none of the authored description text. This is why the label carries the meaning of a flag, a coded value or a window itself rather than leaving it to a description.
 
-> **Note:** The replication metric group reports two different boolean vocabularies. `replica_io_running` returns `Yes` or `No`, while `replica_sql_running` returns `true` or `false`. The shipped thresholds match those forms exactly ([7.1](alerts-and-thresholds.md#71-default-thresholds)); a custom threshold, compliance rule or script that reads both columns must not assume a single format.
+> **Note:** The replication metric group reports two different vocabularies. `replica_io_running` returns `Yes`, `No` or `Connecting`, while `replica_sql_running` returns `true` or `false`. The shipped thresholds match those forms exactly ([7.1](alerts-and-thresholds.md#71-default-thresholds)); a custom threshold, compliance rule or script that reads both columns must not assume a single format.
 
 ## 6.4 Replication lag
 The plug-in reports how far a replica is behind in two ways, and the two answer different questions.
@@ -75,6 +75,8 @@ The plug-in reports how far a replica is behind in two ways, and the two answer 
 **Seconds Behind Source** (`seconds_behind_source`) is the figure MySQL reports in `SHOW REPLICA STATUS`. It is unchanged. On a MySQL Database target it is the lag alert ([7.1](alerts-and-thresholds.md#71-default-thresholds)), and Time Lag is shown beside it without a threshold of its own. On a ClusterSet target each replica cluster's Time Lag has the alert.
 
 **Time Lag** (`time_lag_seconds`) is calculated by the plug-in from the transaction timestamps the replica's applier records in the Performance Schema. It sits beside Seconds Behind Source in the same row of the Replication Replica Activity group, read in the same collection, so the two always describe the same moment. On a ClusterSet it is the lag of the `clusterset_replication` channel of each replica cluster. The GTID counts that the ClusterSet pages show (`gtid_lag`, Missing Transactions) stay as supporting columns. No threshold fires on them.
+
+**A replica that has lost its source.** Seconds Behind Source and Time Lag are both empty while the connection to the source is down, and Time Lag Status reads `SOURCE_DISCONNECTED`. Replica IO Running reads `Connecting` while MySQL retries the connection. The shipped I/O thread threshold fires on `No` only, so it reports the outage once MySQL stops retrying (`SOURCE_RETRY_COUNT` attempts) and the thread reads `No`. On an InnoDB ClusterSet replication channel (`clusterset_replication`) the I/O thread fails over between the members of the primary cluster instead of stopping, and reads `Connecting` or `Yes` during an outage. The ClusterSet target reports that outage: `dr_promotion_ready` reads 0, and its Critical condition fires after two collections.
 
 **How the number is calculated.** A source stamps every transaction with the time it committed. The replica records that stamp while it applies the transaction.
 
