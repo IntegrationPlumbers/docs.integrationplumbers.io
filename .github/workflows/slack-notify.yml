@@ -1,32 +1,606 @@
 name: slack-notify
 
-# Thin caller — delegates to the central reusable workflow in ip-dev-plugin.
-# The real logic lives once at IntegrationPlumbers/ip-dev-plugin; changing it is
-# a single PR there, live here on the next run. Do not add logic to this file.
+# LOCAL COPY of IntegrationPlumbers/ip-dev-plugin/.github/workflows/slack-notify.yml.
+# The plug-in repos use a thin caller that delegates to that reusable workflow,
+# but this repo is PUBLIC and ip-dev-plugin is private, and GitHub does not let
+# a public repository call a reusable workflow in a private one (the run dies
+# before any job starts: "workflow file issue", zero jobs - PR #34). So the job
+# bodies live here. ip-dev-plugin remains the source of truth: when its
+# slack-notify.yml changes, re-copy the jobs: block below. Only the on: block
+# and this header are local. Last re-copied from ip-dev-plugin main at 2139dba.
 #
-# permissions MUST be declared here: a reusable (called) workflow can only
-# DOWNSCOPE the caller's GITHUB_TOKEN, never elevate it. Without this block the
-# default (often read-only) token would 403 when the reusable posts the
-# slack-ts marker comment on the PR.
+# One parent card per *Reviewed* PR (opened, or marked ready for review — a DRAFT
+# gets no card and no @here until then); on every submitted review, on merge and
+# on close-without-merge the card's STATUS LINE is updated in place (chat.update) AND a threaded
+# reply + reaction are added (the thread is the timeline). The at-a-glance legend:
+#   🟡 awaiting review            (card as posted)
+#   ✅ approved, no notes          reaction :white_check_mark:, reply stays in the thread
+#   ✅💬 approved with comments     + :speech_balloon:, reply BROADCAST to the channel
+#   🚧 changes requested          :construction:, reply broadcast
+#   💬 comment-only review        :speech_balloon:, reply broadcast
+#   🚀 merged                     :rocket:
+#   🚫 closed without merging     :no_entry_sign:, @here line dropped (reopen restores 🟡)
+#   ✏️ converted back to draft     :pencil2:, @here line dropped (ready for review restores 🟡)
+# A review with notes (a body or inline comments) is broadcast so it cannot sit
+# unseen under a yellow card; the review text itself is never copied into Slack,
+# only an indicator plus a link to the review. The PR author's own "Comment"
+# reviews are replies, not reviews, and post nothing. **Self-merge PRs are NOT posted** — the
+# channel is reserved for PRs that need a non-author approver; a self-merge has
+# no card (so its approved/merged events stay silent too).
 #
-# on: types include synchronize + reopened so a PR opened while it has merge
-# conflicts (GitHub dispatches no run for an unbuildable test-merge commit, so
-# the card never posts at 'opened') SELF-HEALS its card on the later synchronize
-# once the conflict clears — the reusable card job is idempotent via the marker.
-# Callers subscribe broadly; the reusable's job `if:` conditions decide what runs,
-# so future event-scope changes stay a single reusable-side PR (no caller fan-out).
+# Idempotency key = the parent message ts. The opened job stashes it in a
+# hidden marker COMMENT (`<!-- slack-ts: <ts> -->`) on the PR — comments
+# survive PR-body edits (e.g. /pr-verify filling in the evidence block),
+# unlike the body. Later jobs read the ts from comments, falling back to the
+# body for PRs opened before this change.
+#
+# on: subscribes to every event the jobs handle: ready_for_review posts the card
+# a draft held back, converted_to_draft parks it, and synchronize + reopened let
+# a PR opened while it had merge conflicts (no run dispatches for an unbuildable
+# test-merge commit) self-heal its card on the later push. The delete-card job
+# at the bottom runs only from ip-dev-plugin (workflow_dispatch), never here.
+#
+# Requires repo secrets (none are needed for the workflow to pass; every job
+# exits 0 without them):
+#   SLACK_BOT_TOKEN  - bot token with chat:write + reactions:write, bot in the channel
+#   SLACK_PR_CHANNEL - the #pull-requests channel id (e.g. C0123ABCD)
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, ready_for_review, converted_to_draft, synchronize, reopened, closed]
   pull_request_review:
     types: [submitted]
 
 permissions:
-  pull-requests: write
+  pull-requests: write   # to post the slack-ts marker comment on the PR
   contents: read
 
 jobs:
-  slack:
-    uses: IntegrationPlumbers/ip-dev-plugin/.github/workflows/slack-notify.yml@main
-    secrets: inherit
+  card:
+    # Fires on opened / ready_for_review AND synchronize / reopened, and never for a
+    # DRAFT. A draft is not ready for review, so it gets no card and no @here; the
+    # card is posted when the draft is marked ready (ready_for_review). synchronize
+    # and reopened are the self-heal: GitHub dispatches no pull_request run for a PR
+    # that can't build its test-merge commit, so a PR born CONFLICTED may never see
+    # its opened event — when the conflict is later resolved (a synchronize push)
+    # this job posts the card it missed. Idempotent via the slack-ts marker comment:
+    # draft -> ready -> synchronize is exactly one card. reopened / ready_for_review
+    # on a PR that already has a card puts that card back in play (the closed job
+    # parked it as "closed without merging" or "back to draft").
+    # REQUIRES callers to subscribe to all of these in their on: block — a caller
+    # without ready_for_review leaves a draft-born PR card-less until its next push.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.draft == false &&
+      (github.event.action == 'opened' ||
+       github.event.action == 'ready_for_review' ||
+       github.event.action == 'synchronize' ||
+       github.event.action == 'reopened')
+    runs-on: ubuntu-latest
+    # One card/closed run per PR at a time: the marker check-then-post is not
+    # atomic, so a push and a "Ready for review" click seconds apart could both
+    # see no marker and both post. Shared with the closed job so a close and an
+    # immediate reopen apply in order. Queued, never cancelled mid-run.
+    concurrency:
+      group: slack-card-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    # Cap a hung step. Without this a job inherits GitHub's 6h default; on
+    # 2026-08-18/19 that default burned 720 billable minutes org-wide. A normal
+    # run is one Slack POST plus one `gh pr comment`, 7-10s. Worst LEGITIMATE
+    # run is the restore path: 4 post() calls x 51s max plus the 3-try marker
+    # read, ~3.5 min, so 8 leaves headroom.
+    timeout-minutes: 8
+    steps:
+      - name: Post the parent card and stash its ts
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          CHANNEL: ${{ secrets.SLACK_PR_CHANNEL }}
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ github.event.action }}
+          ACTOR: ${{ github.event.sender.login }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          REPO: ${{ github.repository }}
+        run: |
+          # CARD-SCRIPT-BEGIN — keep this block byte-for-byte identical between
+          # .github/workflows/slack-notify.yml (the card job's `run:` step) and
+          # tests/slack-notify/card.sh. tests/slack-notify/test.sh diffs the two copies
+          # and fails the suite if they diverge.
+          set -euo pipefail
+          # Degrade gracefully in repos that haven't provisioned Slack yet.
+          if [ -z "${SLACK_BOT_TOKEN:-}" ] || [ -z "${CHANNEL:-}" ]; then
+            echo "Slack not configured (SLACK_BOT_TOKEN/SLACK_PR_CHANNEL unset) — skipping."; exit 0
+          fi
+          # A draft is by definition not ready for review: no card, no @here. The card is
+          # posted when the draft is marked ready (ready_for_review), or by any later
+          # synchronize once it is no longer a draft. The job-level `if:` already skips
+          # drafts before a runner is billed; this repeats the check.
+          if [ "${DRAFT:-false}" = "true" ]; then
+            echo "Draft PR — no card until it is marked ready for review."; exit 0
+          fi
+          # Already carded? Check the marker comment (every page: a draft can collect many
+          # comments before its card exists) AND the body (back-compat with pre-comment
+          # PRs). If the comments cannot be read, do NOT guess "no card": a duplicate card
+          # pages the channel twice, while a missed one self-heals on the next push.
+          TS=""; READ_OK=false
+          for _ in 1 2 3; do
+            if TS=$(gh api --paginate "repos/$REPO/issues/$PR_NUM/comments" --jq '.[].body' 2>/dev/null | sed -nE 's/.*slack-ts: ([0-9.]+).*/\1/p' | tail -1); then READ_OK=true; break; fi
+            sleep 2
+          done
+          if [ "$READ_OK" != "true" ]; then
+            echo "::warning::Could not read the PR's comments to look for a card marker — not posting (the next push retries)."; exit 0
+          fi
+          if [ -z "$TS" ]; then TS=$(printf '%s' "$PR_BODY" | sed -nE 's/.*slack-ts: ([0-9.]+).*/\1/p' | head -1); fi
+          if [ -n "$TS" ]; then
+            if [ "$ACTION" != "reopened" ] && [ "$ACTION" != "ready_for_review" ]; then
+              echo "Marker present — card already posted."; exit 0
+            fi
+            # Reopened, or marked ready again: the retire job parked this card ("closed
+            # without merging" / "back to draft"), so put it back in play — same card, no
+            # second @here. The status line does not claim a review state: reviews given
+            # before the close still stand on GitHub, and the next review event rewrites
+            # the line from the real aggregate. Courtesy updates, non-fatal.
+            post() {  # $1 = slack api method, $2 = json payload
+              local method="$1" payload="$2" resp ok err
+              for _ in 1 2 3; do
+                resp=$(curl -sS --max-time 15 -X POST "https://slack.com/api/$method" \
+                  -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+                  -H "Content-Type: application/json; charset=utf-8" \
+                  -d "$payload" 2>/dev/null) || resp=""
+                ok=$(printf '%s' "$resp" | jq -r '.ok // false' 2>/dev/null || echo false)
+                [ "$ok" = "true" ] && return 0
+                err=$(printf '%s' "$resp" | jq -r '.error // empty' 2>/dev/null || true)
+                case "$err" in no_reaction|already_reacted) return 0 ;; esac
+                sleep 2
+              done
+              err=$(printf '%s' "$resp" | jq -r '.error // "no response / network error"' 2>/dev/null || echo unparseable)
+              echo "::warning::Slack $method failed after 3 attempts: $err"
+              return 0
+            }
+            if printf '%s' "$LABELS" | grep -q 'risk:self-merge'; then CLASS="Self-merge"; else CLASS="Reviewed"; fi
+            if [ "$ACTION" = "reopened" ]; then
+              MSG=$(printf '🟡 reopened by @%s — open for review again' "$ACTOR")
+            else
+              MSG=$(printf '🟡 marked ready for review by @%s — open for review again' "$ACTOR")
+            fi
+            post chat.postMessage "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg t "$MSG" \
+              '{channel:$c, thread_ts:$ts, text:$t, reply_broadcast:true, unfurl_links:false, unfurl_media:false}')"
+            STATUS="🟡 open for review again — earlier reviews are in the thread and on the PR"
+            TEXT=$(printf '*PR #%s — %s*\n%s\nClass: *%s*  •  author: @%s  •  %s' \
+              "$PR_NUM" "$PR_TITLE" "$PR_URL" "$CLASS" "$PR_AUTHOR" "$STATUS")
+            post chat.update "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg t "$TEXT" '{channel:$c, ts:$ts, text:$t}')"
+            for r in no_entry_sign pencil2; do
+              post reactions.remove "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg n "$r" '{channel:$c, timestamp:$ts, name:$n}')"
+            done
+            exit 0
+          fi
+          # Self-merge PRs are NOT posted — the channel is reserved for PRs that
+          # need a non-author approver. No card + no marker => the review/merged/retire
+          # jobs also stay silent for this PR. (Unlabeled PRs fall through to
+          # Reviewed below, so the fail-safe still errs toward visibility.)
+          if printf '%s' "$LABELS" | grep -q 'risk:self-merge'; then
+            echo "Self-merge PR — not posting to #pull-requests (no review needed)."; exit 0
+          fi
+          CLASS="Reviewed"; STATUS="🟡 awaiting review — needs one reviewer (not the author)"
+          TEXT=$(printf '*PR #%s — %s*\n%s\nClass: *%s*  •  author: @%s  •  %s\n%s' \
+            "$PR_NUM" "$PR_TITLE" "$PR_URL" "$CLASS" "$PR_AUTHOR" "$STATUS" \
+            '<!here> a review is needed')
+          PAYLOAD=$(jq -nc --arg c "$CHANNEL" --arg t "$TEXT" '{channel:$c, text:$t, unfurl_links:false}')
+          RESP=$(curl -sS --max-time 15 -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d "$PAYLOAD")
+          if [ "$(printf '%s' "$RESP" | jq -r '.ok')" != "true" ]; then
+            echo "::error::Slack chat.postMessage failed: $(printf '%s' "$RESP" | jq -r '.error')"; exit 1
+          fi
+          TS=$(printf '%s' "$RESP" | jq -r '.ts')
+          echo "Posted card ts=$TS"
+          # Stash the ts in a PR COMMENT (survives body edits) for the later jobs.
+          gh pr comment "$PR_NUM" --repo "$REPO" --body "<!-- slack-ts: $TS -->"
+          # CARD-SCRIPT-END
+
+  review:
+    # Only submitted reviews (callers may subscribe to edited/dismissed too) on an
+    # OPEN PR — a late review on a closed or merged PR must not rewrite the card
+    # the closed/merged job left behind — and
+    # skip at the job level — before a runner is billed — the two cases the step
+    # would exit on anyway: the author answering through "Comment", and a
+    # self-merge PR (which has no card). The step repeats both checks.
+    if: >-
+      github.event_name == 'pull_request_review' &&
+      github.event.action == 'submitted' &&
+      github.event.pull_request.state == 'open' &&
+      !(github.event.review.state == 'commented' &&
+        github.event.review.user.login == github.event.pull_request.user.login) &&
+      !contains(github.event.pull_request.labels.*.name, 'risk:self-merge')
+    runs-on: ubuntu-latest
+    # Cap a hung step. Without this a job inherits GitHub's 6h default; on
+    # 2026-08-18/19 that default burned 720 billable minutes org-wide. Worst
+    # LEGITIMATE run here is ~6 min (up to 5 post() calls x 51s max, plus three
+    # 3-try gh loops), so 10 leaves headroom.
+    timeout-minutes: 10
+    steps:
+      - name: Thread a review reply and update the card status
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          CHANNEL: ${{ secrets.SLACK_PR_CHANNEL }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          REVIEWER: ${{ github.event.review.user.login }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          REVIEW_STATE: ${{ github.event.review.state }}
+          REVIEW_BODY: ${{ github.event.review.body }}
+          REVIEW_ID: ${{ github.event.review.id }}
+          REVIEW_URL: ${{ github.event.review.html_url }}
+        run: |
+          # REVIEW-SCRIPT-BEGIN — keep this block byte-for-byte identical between
+          # .github/workflows/slack-notify.yml (the review job's `run:` step) and
+          # tests/slack-notify/review.sh. tests/slack-notify/test.sh diffs the two copies
+          # and fails the suite if they diverge. A workflow_call step cannot `uses:` a
+          # script from the caller's checkout, which is why the logic is inline at all.
+          set -euo pipefail
+          if [ -z "${SLACK_BOT_TOKEN:-}" ] || [ -z "${CHANNEL:-}" ]; then
+            echo "Slack not configured (SLACK_BOT_TOKEN/SLACK_PR_CHANNEL unset) — skipping."; exit 0
+          fi
+          # The author answering reviewers through "Comment" is a reply, not a review.
+          if [ "$REVIEW_STATE" = "commented" ] && [ "$REVIEWER" = "$AUTHOR" ]; then
+            echo "Comment review by the PR author — a reply, not a review; nothing to post."; exit 0
+          fi
+          # Resilient Slack POST: retries a transient failure, checks .ok, and is
+          # NON-FATAL. This job is a courtesy notification, not a merge gate — a real
+          # failure logs a ::warning and moves on. Two Slack errors are not failures at
+          # all: removing a reaction that is not there (no_reaction) and adding one that
+          # already is (already_reacted) both mean the card is already in the wanted state.
+          post() {  # $1 = slack api method, $2 = json payload
+            local method="$1" payload="$2" resp ok err
+            for _ in 1 2 3; do
+              resp=$(curl -sS --max-time 15 -X POST "https://slack.com/api/$method" \
+                -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+                -H "Content-Type: application/json; charset=utf-8" \
+                -d "$payload" 2>/dev/null) || resp=""
+              ok=$(printf '%s' "$resp" | jq -r '.ok // false' 2>/dev/null || echo false)
+              [ "$ok" = "true" ] && return 0
+              err=$(printf '%s' "$resp" | jq -r '.error // empty' 2>/dev/null || true)
+              case "$err" in no_reaction|already_reacted) return 0 ;; esac
+              sleep 2
+            done
+            err=$(printf '%s' "$resp" | jq -r '.error // "no response / network error"' 2>/dev/null || echo unparseable)
+            echo "::warning::Slack $method failed after 3 attempts: $err"
+            return 0
+          }
+          # Resolve the card ts: prefer the marker COMMENT, fall back to the body. Retry a
+          # transient gh failure and tolerate ultimate failure so a GitHub API hiccup
+          # degrades to the body fallback instead of aborting under `set -e`.
+          TS=""
+          for _ in 1 2 3; do
+            if TS=$(gh api --paginate "repos/$REPO/issues/$PR_NUM/comments" --jq '.[].body' 2>/dev/null | sed -nE 's/.*slack-ts: ([0-9.]+).*/\1/p' | tail -1); then break; fi
+            sleep 2
+          done
+          if [ -z "$TS" ]; then TS=$(printf '%s' "$PR_BODY" | sed -nE 's/.*slack-ts: ([0-9.]+).*/\1/p' | head -1); fi
+          if [ -z "$TS" ]; then echo "No slack-ts marker (comment or body) — nothing to update."; exit 0; fi
+          # Inline (diff) comments on this review. GitHub wraps every single inline comment
+          # and every reply in an existing thread in an implicit 'commented' review, so a
+          # reply-only review is conversation, not a review: count only NEW top-level
+          # comments (no in_reply_to_id). -X GET keeps gh from switching to POST for -F.
+          COUNTS=""
+          for _ in 1 2 3; do
+            if COUNTS=$(gh api -X GET -F per_page=100 "repos/$REPO/pulls/$PR_NUM/reviews/$REVIEW_ID/comments" \
+                --jq '[([.[] | select(.in_reply_to_id == null)] | length)] | @tsv' 2>/dev/null); then break; fi
+            sleep 2
+          done
+          INLINE="${COUNTS:-0}"; INLINE="${INLINE//[^0-9]/}"; INLINE="${INLINE:-0}"
+          HAS_COMMENTS=false
+          if [ -n "$(printf '%s' "$REVIEW_BODY" | tr -d '[:space:]')" ] || [ "$INLINE" != "0" ]; then HAS_COMMENTS=true; fi
+          if [ "$REVIEW_STATE" = "commented" ] && [ "$HAS_COMMENTS" = "false" ]; then
+            echo "Comment review with no body and no new inline comments (a thread reply) — nothing to announce."; exit 0
+          fi
+          # The PR's aggregate review state, GitHub's way: each non-author reviewer's LATEST
+          # approve/request-changes decides (comments never revoke an approval, a later
+          # approval clears that reviewer's own request). The card status and reactions
+          # come from this aggregate so a comment after an approval cannot regress the card;
+          # the thread reply below stays per event. If the list cannot be read, the
+          # triggering review alone is the aggregate.
+          STATE_UP=$(printf '%s' "$REVIEW_STATE" | tr '[:lower:]' '[:upper:]')
+          EVENT_JSON=$(jq -nc --arg u "$REVIEWER" --arg s "$STATE_UP" '[{u:$u, s:$s}]')
+          AGG=""
+          for _ in 1 2 3; do
+            if AGG=$(gh api -X GET -F per_page=100 "repos/$REPO/pulls/$PR_NUM/reviews" \
+                --jq '[.[] | {u: .user.login, s: .state}]' 2>/dev/null) && printf '%s' "$AGG" | jq -e 'type == "array"' >/dev/null 2>&1; then break; fi
+            AGG=""; sleep 2
+          done
+          [ -n "$AGG" ] || AGG="[]"
+          LATEST=$(jq -nc --argjson a "$AGG" --argjson e "$EVENT_JSON" --arg author "$AUTHOR" \
+            '($a + $e) | map(select(.u != $author and (.s == "APPROVED" or .s == "CHANGES_REQUESTED")))
+             | group_by(.u) | map(last)')
+          APPROVERS=$(printf '%s' "$LATEST" | jq -r '[.[] | select(.s == "APPROVED") | "@" + .u] | join(", ")')
+          BLOCKERS=$(printf '%s' "$LATEST" | jq -r '[.[] | select(.s == "CHANGES_REQUESTED") | "@" + .u] | join(", ")')
+          if printf '%s' "$LABELS" | grep -q 'risk:self-merge'; then CLASS="Self-merge"; else CLASS="Reviewed"; fi
+          INLINE_NOTE=""
+          if [ "$INLINE" != "0" ]; then
+            INLINE_NOTE=$(printf ' (%s inline comment%s)' "$INLINE" "$( [ "$INLINE" = "1" ] || printf s )")
+          fi
+          REVIEW_LINK=$(printf '<%s|open the review>' "$REVIEW_URL")
+          # The review text itself is never copied into Slack: the card and the thread say
+          # WHAT happened and that there are notes; the notes live on GitHub.
+          # 1. The thread reply: what THIS review did.
+          BROADCAST=false
+          case "$REVIEW_STATE" in
+            approved)
+              if [ "$REVIEWER" = "$AUTHOR" ]; then
+                MSG=$(printf '✅ approved by @%s (self-approval — does NOT satisfy the Reviewed gate)' "$REVIEWER")
+              elif [ "$HAS_COMMENTS" = "true" ]; then
+                MSG=$(printf '✅💬 approved with comments by @%s%s — %s' "$REVIEWER" "$INLINE_NOTE" "$REVIEW_LINK"); BROADCAST=true
+              else
+                MSG=$(printf '✅ approved by @%s' "$REVIEWER")
+              fi ;;
+            changes_requested)
+              if [ "$HAS_COMMENTS" = "true" ]; then
+                MSG=$(printf '🚧 changes requested by @%s with comments%s — %s' "$REVIEWER" "$INLINE_NOTE" "$REVIEW_LINK")
+              else
+                MSG=$(printf '🚧 changes requested by @%s — %s' "$REVIEWER" "$REVIEW_LINK")
+              fi
+              BROADCAST=true ;;
+            commented)
+              MSG=$(printf '💬 comments from @%s%s — %s' "$REVIEWER" "$INLINE_NOTE" "$REVIEW_LINK"); BROADCAST=true ;;
+            *)
+              echo "Review state '$REVIEW_STATE' — nothing to post."; exit 0 ;;
+          esac
+          # 2. The card status line and its reaction set: where the PR stands NOW.
+          #    WANT is the full desired set; everything else in the vocabulary is cleared.
+          if [ -n "$BLOCKERS" ]; then
+            STATUS=$(printf '🚧 changes requested by %s — back to @%s' "$BLOCKERS" "$AUTHOR")
+            WANT="construction"
+            if [ -n "$APPROVERS" ]; then STATUS=$(printf '%s · approved by %s' "$STATUS" "$APPROVERS"); WANT="construction white_check_mark"; fi
+          elif [ -n "$APPROVERS" ]; then
+            if [ "$REVIEW_STATE" = "commented" ]; then
+              STATUS=$(printf '✅💬 approved by %s — comments from @%s, read them before merging' "$APPROVERS" "$REVIEWER")
+              WANT="white_check_mark speech_balloon"
+            elif [ "$REVIEW_STATE" = "approved" ] && [ "$HAS_COMMENTS" = "true" ] && [ "$REVIEWER" != "$AUTHOR" ]; then
+              STATUS=$(printf '✅💬 approved with comments by %s — ready to merge, read the notes first' "$APPROVERS")
+              WANT="white_check_mark speech_balloon"
+            else
+              STATUS=$(printf '✅ approved by %s — ready to merge' "$APPROVERS")
+              WANT="white_check_mark"
+            fi
+          elif [ "$REVIEW_STATE" = "commented" ]; then
+            STATUS=$(printf '💬 comments from @%s — not an approval, still awaiting review' "$REVIEWER")
+            WANT="speech_balloon"
+          elif [ "$REVIEW_STATE" = "approved" ] && [ "$REVIEWER" = "$AUTHOR" ]; then
+            # A self-approval does NOT satisfy the Reviewed gate — say so, don't claim "ready to merge".
+            STATUS="🟡 awaiting review — a self-approval doesn't count (needs a non-author)"
+            WANT=""
+          else
+            STATUS="🟡 awaiting review — needs one reviewer (not the author)"
+            WANT=""
+          fi
+          ADD="$WANT"; REMOVE=""
+          for r in white_check_mark construction speech_balloon; do
+            case " $WANT " in *" $r "*) ;; *) REMOVE="$REMOVE $r" ;; esac
+          done
+          # Thread reply (the timeline). Broadcast the ones that need the author's eyes so
+          # they land in the channel too, not only inside a thread nobody is following.
+          post chat.postMessage "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg t "$MSG" --argjson b "$BROADCAST" \
+            '{channel:$c, thread_ts:$ts, text:$t, reply_broadcast:$b, unfurl_links:false, unfurl_media:false}')"
+          # Update the parent card's status line in place.
+          TEXT=$(printf '*PR #%s — %s*\n%s\nClass: *%s*  •  author: @%s  •  %s' \
+            "$PR_NUM" "$PR_TITLE" "$PR_URL" "$CLASS" "$AUTHOR" "$STATUS")
+          post chat.update "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg t "$TEXT" '{channel:$c, ts:$ts, text:$t}')"
+          # Reactions are the at-a-glance state: clear what no longer applies, then set what does.
+          for r in $REMOVE; do
+            post reactions.remove "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg n "$r" '{channel:$c, timestamp:$ts, name:$n}')"
+          done
+          for r in $ADD; do
+            post reactions.add "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg n "$r" '{channel:$c, timestamp:$ts, name:$n}')"
+          done
+          # REVIEW-SCRIPT-END
+
+  merged:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    # Cap a hung step. Without this a job inherits GitHub's 6h default; on
+    # 2026-08-18/19 that default burned 720 billable minutes org-wide. Worst
+    # LEGITIMATE run here is ~3.3 min (3 post() calls x 51s max, plus the 3-try
+    # gh ts-resolution loop), so 8 leaves ~2.4x headroom.
+    timeout-minutes: 8
+    steps:
+      - name: Thread a merged reply and update the card status
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          CHANNEL: ${{ secrets.SLACK_PR_CHANNEL }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          MERGER: ${{ github.event.pull_request.merged_by.login }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SLACK_BOT_TOKEN:-}" ] || [ -z "${CHANNEL:-}" ]; then
+            echo "Slack not configured (SLACK_BOT_TOKEN/SLACK_PR_CHANNEL unset) — skipping."; exit 0
+          fi
+          # Resilient Slack POST: retries a transient failure, checks .ok, and is
+          # NON-FATAL. This job is a courtesy notification, not a merge gate — an
+          # unguarded `curl | jq` under `set -e` used to abort the whole job on any
+          # one-off network/Slack blip (stderr hidden), so a merged PR would silently
+          # get no card update AND the check would go red. Now a real failure logs a
+          # ::warning (also surfaces an ok:false the old code swallowed) and moves on.
+          post() {  # $1 = slack api method, $2 = json payload
+            local method="$1" payload="$2" resp ok err
+            for _ in 1 2 3; do
+              resp=$(curl -sS --max-time 15 -X POST "https://slack.com/api/$method" \
+                -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+                -H "Content-Type: application/json; charset=utf-8" \
+                -d "$payload" 2>/dev/null) || resp=""
+              ok=$(printf '%s' "$resp" | jq -r '.ok // false' 2>/dev/null || echo false)
+              [ "$ok" = "true" ] && return 0
+              err=$(printf '%s' "$resp" | jq -r '.error // empty' 2>/dev/null || true)
+              case "$err" in no_reaction|already_reacted) return 0 ;; esac
+              sleep 2
+            done
+            err=$(printf '%s' "$resp" | jq -r '.error // "no response / network error"' 2>/dev/null || echo unparseable)
+            echo "::warning::Slack $method failed after 3 attempts: $err"
+            return 0
+          }
+          # Resolve the ts: prefer the marker COMMENT, fall back to the body. Retry
+          # a transient gh failure and tolerate ultimate failure (|| sleep) so a
+          # GitHub API hiccup can't abort the job under `set -e` — it degrades to
+          # the body fallback instead of silently failing.
+          TS=""
+          for _ in 1 2 3; do
+            if TS=$(gh api --paginate "repos/$REPO/issues/$PR_NUM/comments" --jq '.[].body' 2>/dev/null | sed -nE 's/.*slack-ts: ([0-9.]+).*/\1/p' | tail -1); then break; fi
+            sleep 2
+          done
+          if [ -z "$TS" ]; then TS=$(printf '%s' "$PR_BODY" | sed -nE 's/.*slack-ts: ([0-9.]+).*/\1/p' | head -1); fi
+          if [ -z "$TS" ]; then echo "No slack-ts marker (comment or body) — nothing to update."; exit 0; fi
+          if printf '%s' "$LABELS" | grep -q 'risk:self-merge'; then CLASS="Self-merge"; else CLASS="Reviewed"; fi
+          # Thread reply (the timeline).
+          MSG=$(printf '🚀 merged by @%s' "$MERGER")
+          post chat.postMessage "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg t "$MSG" '{channel:$c, thread_ts:$ts, text:$t}')"
+          # Update the parent card's status line in place.
+          STATUS=$(printf '🚀 merged by @%s' "$MERGER")
+          TEXT=$(printf '*PR #%s — %s*\n%s\nClass: *%s*  •  author: @%s  •  %s' \
+            "$PR_NUM" "$PR_TITLE" "$PR_URL" "$CLASS" "$AUTHOR" "$STATUS")
+          post chat.update "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg t "$TEXT" '{channel:$c, ts:$ts, text:$t}')"
+          post reactions.add "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" '{channel:$c, timestamp:$ts, name:"rocket"}')"
+
+  closed:
+    # A PR closed WITHOUT merging, or converted back to a DRAFT, parks its card in
+    # place: status line rewritten to "closed without merging" / "back to draft"
+    # (which drops the @here line), a quiet thread reply and a :no_entry_sign: /
+    # :pencil2: reaction. Updated rather than deleted so the review thread survives
+    # and a reopen / ready_for_review can put the same card back in play (card job).
+    # (converted_to_draft needs callers to subscribe to it, like ready_for_review.)
+    if: >-
+      github.event_name == 'pull_request' &&
+      ((github.event.action == 'closed' && github.event.pull_request.merged == false) ||
+       github.event.action == 'converted_to_draft')
+    runs-on: ubuntu-latest
+    concurrency:   # serialized with the card job, see there
+      group: slack-card-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    # Cap a hung step (see the merged job): 3 post() calls x 51s max plus the
+    # 3-try gh ts-resolution loop is ~3.3 min worst case.
+    timeout-minutes: 8
+    steps:
+      - name: Retire the card of a PR closed without merging
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          CHANNEL: ${{ secrets.SLACK_PR_CHANNEL }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          CLOSER: ${{ github.event.sender.login }}
+          ACTION: ${{ github.event.action }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          # CLOSED-SCRIPT-BEGIN — keep this block byte-for-byte identical between
+          # .github/workflows/slack-notify.yml (the closed job's `run:` step) and
+          # tests/slack-notify/closed.sh. tests/slack-notify/test.sh diffs the two copies
+          # and fails the suite if they diverge.
+          set -euo pipefail
+          if [ -z "${SLACK_BOT_TOKEN:-}" ] || [ -z "${CHANNEL:-}" ]; then
+            echo "Slack not configured (SLACK_BOT_TOKEN/SLACK_PR_CHANNEL unset) — skipping."; exit 0
+          fi
+          # Resilient, NON-FATAL Slack POST — same contract as the review and merged jobs.
+          post() {  # $1 = slack api method, $2 = json payload
+            local method="$1" payload="$2" resp ok err
+            for _ in 1 2 3; do
+              resp=$(curl -sS --max-time 15 -X POST "https://slack.com/api/$method" \
+                -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+                -H "Content-Type: application/json; charset=utf-8" \
+                -d "$payload" 2>/dev/null) || resp=""
+              ok=$(printf '%s' "$resp" | jq -r '.ok // false' 2>/dev/null || echo false)
+              [ "$ok" = "true" ] && return 0
+              err=$(printf '%s' "$resp" | jq -r '.error // empty' 2>/dev/null || true)
+              case "$err" in no_reaction|already_reacted) return 0 ;; esac
+              sleep 2
+            done
+            err=$(printf '%s' "$resp" | jq -r '.error // "no response / network error"' 2>/dev/null || echo unparseable)
+            echo "::warning::Slack $method failed after 3 attempts: $err"
+            return 0
+          }
+          # Resolve the card ts: marker COMMENT first, body fallback. No marker (a draft, a
+          # self-merge PR) => there is no card to retire.
+          TS=""
+          for _ in 1 2 3; do
+            if TS=$(gh api --paginate "repos/$REPO/issues/$PR_NUM/comments" --jq '.[].body' 2>/dev/null | sed -nE 's/.*slack-ts: ([0-9.]+).*/\1/p' | tail -1); then break; fi
+            sleep 2
+          done
+          if [ -z "$TS" ]; then TS=$(printf '%s' "$PR_BODY" | sed -nE 's/.*slack-ts: ([0-9.]+).*/\1/p' | head -1); fi
+          if [ -z "$TS" ]; then echo "No slack-ts marker (comment or body) — nothing to update."; exit 0; fi
+          if printf '%s' "$LABELS" | grep -q 'risk:self-merge'; then CLASS="Self-merge"; else CLASS="Reviewed"; fi
+          # Closed without merging, or converted back to a draft: either way the card must
+          # stop advertising a review.
+          if [ "${ACTION:-closed}" = "converted_to_draft" ]; then
+            MSG=$(printf '✏️ converted back to draft by @%s' "$CLOSER")
+            STATUS=$(printf '✏️ back to draft by @%s — not ready for review' "$CLOSER"); REACTION="pencil2"
+          else
+            MSG=$(printf '🚫 closed without merging by @%s' "$CLOSER")
+            STATUS=$(printf '🚫 closed without merging by @%s — no review needed' "$CLOSER"); REACTION="no_entry_sign"
+          fi
+          # Thread reply (the timeline) — quiet, nobody needs paging for this.
+          post chat.postMessage "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg t "$MSG" '{channel:$c, thread_ts:$ts, text:$t}')"
+          # Rewrite the card: the new status line, and the "@here a review is needed" line
+          # of the card as posted is gone (the text is replaced whole).
+          TEXT=$(printf '*PR #%s — %s*\n%s\nClass: *%s*  •  author: @%s  •  %s' \
+            "$PR_NUM" "$PR_TITLE" "$PR_URL" "$CLASS" "$AUTHOR" "$STATUS")
+          post chat.update "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg t "$TEXT" '{channel:$c, ts:$ts, text:$t}')"
+          post reactions.add "$(jq -nc --arg c "$CHANNEL" --arg ts "$TS" --arg n "$REACTION" '{channel:$c, timestamp:$ts, name:$n}')"
+          # CLOSED-SCRIPT-END
+
+  delete-card:
+    # Manual remedy for a mis-posted or orphaned card: Actions > slack-notify >
+    # Run workflow (in ip-dev-plugin), give the card's ts — the number in the PR's
+    # `<!-- slack-ts: ... -->` marker comment. Deletes the parent message with the
+    # bot token (a bot may delete its own messages with chat:write); before this
+    # job the only remedy was a workspace admin. Never runs for a PR event.
+    # It does NOT remove the PR's marker comment (that lives in another repo, out
+    # of this token's reach): if the PR is still open, delete its slack-ts comment
+    # by hand, or every job will keep treating the deleted card as live.
+    # github.event.inputs rather than inputs, so the jobs: block stays valid when
+    # copied into a workflow that declares no workflow_dispatch inputs.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete a card by channel and ts
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          DEFAULT_CHANNEL: ${{ secrets.SLACK_PR_CHANNEL }}
+          INPUT_CHANNEL: ${{ github.event.inputs.channel }}
+          INPUT_TS: ${{ github.event.inputs.ts }}
+        run: |
+          set -euo pipefail
+          CHANNEL="${INPUT_CHANNEL:-$DEFAULT_CHANNEL}"
+          if [ -z "${SLACK_BOT_TOKEN:-}" ] || [ -z "$CHANNEL" ]; then
+            echo "::error::SLACK_BOT_TOKEN / channel not available — nothing deleted."; exit 1
+          fi
+          if ! printf '%s' "$INPUT_TS" | grep -Eq '^[0-9]+\.[0-9]+$'; then
+            echo "::error::ts must look like 1789506260.382399 (from the PR's slack-ts marker comment)."; exit 1
+          fi
+          RESP=$(curl -sS --max-time 15 -X POST https://slack.com/api/chat.delete \
+            -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d "$(jq -nc --arg c "$CHANNEL" --arg ts "$INPUT_TS" '{channel:$c, ts:$ts}')")
+          if [ "$(printf '%s' "$RESP" | jq -r '.ok')" != "true" ]; then
+            echo "::error::Slack chat.delete failed: $(printf '%s' "$RESP" | jq -r '.error')"; exit 1
+          fi
+          echo "Deleted card ts=$INPUT_TS"
+          echo "::notice::If the PR is still open, delete its '<!-- slack-ts: $INPUT_TS -->' comment too, or it will never get a new card."

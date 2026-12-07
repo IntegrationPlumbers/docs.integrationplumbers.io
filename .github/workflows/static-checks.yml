@@ -2,10 +2,13 @@ name: static-checks
 
 # Two jobs, both advisory (main is unprotected; nothing here blocks a merge).
 #
-# checks: thin caller — delegates to the central reusable workflow in
-# ip-dev-plugin with no inputs, so it runs the secrets scan (gitleaks) only.
-# This is a PUBLIC repo serving docs.integrationplumbers.io; a leaked token or
-# lab address in a page is the one thing that must never reach main.
+# secrets-scan: the gitleaks step from ip-dev-plugin's reusable static-checks
+# workflow, copied here because this repo is PUBLIC and cannot call a reusable
+# workflow in the private ip-dev-plugin (see slack-notify.yml). Its XML and
+# make-target steps do not apply to a Jekyll site and are left out. A leaked
+# token or lab address in a page is the one thing that must never reach main.
+# When ip-dev-plugin's gitleaks step changes, re-copy it here; last re-copied
+# from ip-dev-plugin main at f54579f (the pinned tarball sha256).
 #
 # docs-lint: the repo's own gate. scripts/lint-docs.sh (front matter, forbidden
 # terms, relative links, images) and scripts/check-anchors.sh (page.md#anchor
@@ -21,8 +24,30 @@ permissions:
   contents: read
 
 jobs:
-  checks:
-    uses: IntegrationPlumbers/ip-dev-plugin/.github/workflows/static-checks.yml@main
+  secrets-scan:
+    runs-on: ubuntu-latest
+    # Cap a hung step (GitHub's default is 6h). Download plus scan of a few
+    # hundred files is well under a minute.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secrets scan (gitleaks)
+        run: |
+          VER=8.30.1
+          # sha256 of gitleaks_${VER}_linux_x64.tar.gz, pinned per version from the
+          # release's gitleaks_${VER}_checksums.txt. Bumping VER without adding its
+          # sha here fails the job on purpose: never run an unverified binary.
+          case "$VER" in
+            8.30.1) SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+            *) echo "::error::no pinned sha256 for gitleaks ${VER}; add it from gitleaks_${VER}_checksums.txt"; exit 1 ;;
+          esac
+          # Download to a file under RUNNER_TEMP (outside the scanned tree), verify,
+          # and only then extract.
+          TARBALL="$RUNNER_TEMP/gitleaks_${VER}_linux_x64.tar.gz"
+          curl -fsSL --max-time 120 -o "$TARBALL" "https://github.com/gitleaks/gitleaks/releases/download/v${VER}/gitleaks_${VER}_linux_x64.tar.gz"
+          echo "${SHA256}  ${TARBALL}" | sha256sum -c - || { echo "::error::gitleaks ${VER} tarball sha256 mismatch; refusing to run it"; exit 1; }
+          tar -xzf "$TARBALL" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir . --no-banner --redact --exit-code 1
 
   docs-lint:
     runs-on: ubuntu-latest
