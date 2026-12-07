@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "ip-tools": {
+      "source": {
+        "source": "git",
+        "url": "https://github.com/IntegrationPlumbers/ip-marketplace.git"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "ip-dev-plugin@ip-tools": true
+  }
+}
