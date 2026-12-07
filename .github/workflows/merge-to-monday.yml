@@ -7,7 +7,7 @@ name: merge-to-monday
 #
 # Event-driven backstop for the Monday "Done" flip. /pr-merge already flips the
 # task on tooling-driven merges; this catches PRs merged any other way (the UI
-# button, a teammate). Setting Done twice is a no-op.
+# button, a teammate). A task that is already Done is left alone.
 #
 # Only `feature`/`fix` branches auto-flip - those complete task work. docs/chore/
 # security PRs (and a PR-body pulse link) merely REFERENCE a task and must never
@@ -15,7 +15,10 @@ name: merge-to-monday
 #
 # Requires repo secret MONDAY_API_TOKEN (the job exits 0 without it). Targets the
 # Tasks board (8169697083): status column `status` -> "Done", completed-date
-# column `date_mkky998p` -> today.
+# column `date_mkky998p` -> today. A task that is already Done with a Completed
+# date, or that has moved to a quarterly "Tasks Archive" board, is left as it is.
+# The step's shell is tested in ip-dev-plugin (tests/merge-to-monday); copy it
+# from there unchanged.
 
 on:
   pull_request:
@@ -25,8 +28,8 @@ jobs:
   flip-monday:
     if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
-    # Cap a hung step (GitHub's default is 6h). The Monday call below is a
-    # single request and a normal run is ~10s, so 5 is generous.
+    # Cap a hung step (GitHub's default is 6h). The step below makes one
+    # Monday lookup and one write, and a normal run is ~10s, so 5 is generous.
     timeout-minutes: 5
     steps:
       - name: Flip the linked Monday task to Done
@@ -47,20 +50,65 @@ jobs:
             echo "Branch '$BRANCH' is not a feature/fix task branch — not auto-flipping."; exit 0
           fi
 
+          TASKS_BOARD=8169697083
+          monday() {
+            curl -sS --max-time 15 https://api.monday.com/v2 \
+              -H "Authorization: $MONDAY_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "$1"
+          }
+
+          # Find the board the task is on, and its status. Done tasks move to a "Tasks Archive"
+          # board each quarter and keep their item id, so the id alone no longer implies the
+          # Tasks board.
+          LOOKUP=$(jq -nc --arg item "$TASK_ID" \
+            '{query: "query($items: [ID!]){ items(ids: $items){ board { id name } column_values(ids: [\"status\", \"date_mkky998p\"]){ id text } } }",
+              variables: {items: [$item]}}')
+          RESP=$(monday "$LOOKUP")
+          if ! printf '%s' "$RESP" | jq -e '.data.items' >/dev/null 2>&1; then
+            echo "$RESP"
+            echo "::error::Monday API lookup of task $TASK_ID failed"; exit 1
+          fi
+          BOARD_ID=$(printf '%s' "$RESP" | jq -r '.data.items[0].board.id // empty')
+          BOARD_NAME=$(printf '%s' "$RESP" | jq -r '.data.items[0].board.name // empty' | tr -d '\r\n')
+          STATUS=$(printf '%s' "$RESP" | jq -r '[.data.items[0].column_values[]? | select(.id == "status") | .text][0] // empty')
+          COMPLETED=$(printf '%s' "$RESP" | jq -r '[.data.items[0].column_values[]? | select(.id == "date_mkky998p") | .text][0] // empty')
+          if [ -z "$BOARD_ID" ]; then
+            echo "::error::Monday task $TASK_ID not found — deleted, or not visible to this token"; exit 1
+          fi
+          # Only Done tasks are archived, and their Completed date decides which archive
+          # board holds them. Writing today's date there would misfile the task, so leave it.
+          # An item on any other board is not a task this workflow knows how to close.
+          if [ "$BOARD_ID" != "$TASKS_BOARD" ]; then
+            case "$BOARD_NAME" in
+              "Tasks Archive"*)
+                echo "::notice::Monday task $TASK_ID is on board '$BOARD_NAME' ($BOARD_ID) — already Done and archived, leaving it unchanged."
+                exit 0 ;;
+              *)
+                echo "::error::Monday item $TASK_ID is on board '$BOARD_NAME' ($BOARD_ID), not the Tasks board or a Tasks Archive board"
+                exit 1 ;;
+            esac
+          fi
+          # A task that is already Done keeps its Completed date: that date is the record of
+          # when the work finished, and it decides which archive board the task moves to.
+          # A Done task with no Completed date still gets today's.
+          if [ "$STATUS" = "Done" ] && [ -n "$COMPLETED" ]; then
+            echo "Monday task $TASK_ID is already Done (completed $COMPLETED) — leaving it unchanged."
+            exit 0
+          fi
+
           TODAY=$(date -u +%F)
           COLS=$(jq -nc --arg d "$TODAY" '{status:{label:"Done"}, date_mkky998p:{date:$d}}')
           QUERY=$(jq -nc \
+            --arg board "$TASKS_BOARD" \
             --arg item "$TASK_ID" \
             --arg cols "$COLS" \
-            '{query: "mutation($item: ID!, $cols: JSON!){ change_multiple_column_values(board_id: 8169697083, item_id: $item, column_values: $cols){ id } }",
-              variables: {item: $item, cols: $cols}}')
+            '{query: "mutation($board: ID!, $item: ID!, $cols: JSON!){ change_multiple_column_values(board_id: $board, item_id: $item, column_values: $cols){ id } }",
+              variables: {board: $board, item: $item, cols: $cols}}')
 
-          RESP=$(curl -sS --max-time 15 https://api.monday.com/v2 \
-            -H "Authorization: $MONDAY_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "$QUERY")
+          RESP=$(monday "$QUERY")
           echo "$RESP"
-          if printf '%s' "$RESP" | jq -e '.errors' >/dev/null 2>&1; then
-            echo "::error::Monday API returned errors"; exit 1
+          if ! printf '%s' "$RESP" | jq -e '.data.change_multiple_column_values.id' >/dev/null 2>&1; then
+            echo "::error::Monday API did not confirm the write"; exit 1
           fi
           echo "Flipped Monday task $TASK_ID to Done ($TODAY)."
