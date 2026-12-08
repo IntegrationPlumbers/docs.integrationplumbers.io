@@ -132,7 +132,7 @@ A metric group with no rows looks the same whether the feature is absent on the 
 |---|---|
 | `MetricGroup` | The group this row describes. It is the key. |
 | `Status` | One of the six words. |
-| `Reason` | A fixed phrase for the cause, in plain text. It is blank when `Status` is `OK`. |
+| `Reason` | A fixed phrase for the cause, in plain text. It is blank when `Status` is `OK`. It is also blank when `Status` is `NO_DATA`, except for `the performance_schema state could not be read`. |
 | `LastAttempt` | Always empty. Read `LastAttemptEpoch`. |
 | `RowsReturned` | The number of rows the last collection returned. |
 | `LastDurationMs` | How long the last collection took, in milliseconds. |

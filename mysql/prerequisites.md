@@ -310,15 +310,24 @@ For the cluster pattern (back up on one member and monitor any member, because h
 
 
 ## 2.8 Sizing and capacity
-Plan the agent hosts and the repository before you add more than a handful of targets. The numbers here were measured on 2026-09-10 on our own lab, on the shipped default collection schedules, with the plug-in's current collection architecture: **the agent runs every collection as its own short-lived JVM**, one per collection item per target. That architecture is what sets the cost per target, and a single co-located lab host showed exactly what happens when it is exceeded.
+Plan the agent hosts and the repository before you add more than a handful of targets. The numbers here were measured on our own lab (repository ingest on 2026-09-10, agent-host CPU on 2026-12-05 with release 24.1.12.0.0), on the shipped default collection schedules, with the plug-in's current collection architecture: **the agent runs every collection as its own short-lived JVM**, one per collection item per target. That architecture is what sets the cost per target, and a single co-located lab host showed exactly what happens when it is exceeded.
 
 **What one database target costs.**
 
 | Resource | Measured, per `ip_mysql_database` target at default schedules |
 |---|---|
-| Collection processes | about **14 JVM launches per minute** (Response, wait profile and its summary every minute; about 56 items every 5 minutes; configuration once a day) |
-| Agent-host CPU | about **0.3 of a vCPU, sustained** (18 targets drove the `oracle` user to ~525 % of an 8-vCPU host; each launch costs 2 to 3 CPU-seconds including the JDBC connect; measured before the startup flags described under Cost per collection) |
+| Collection processes | about **14 JVM launches per minute** (Response, wait profile and its summary every minute; 51 groups every 5 minutes; two every 15 minutes, ten every hour, and configuration once a day) |
+| Agent-host CPU | **0.28 of a vCPU, sustained** (0.23 on a plain connection, 0.30 to 0.35 with TLS, Kerberos or a cloud endpoint; each launch costs about 1.2 CPU-seconds, 1.6 with a TLS handshake) |
 | Repository ingest | about **52,000 metric rows per hour**, 1.2 million per day |
+
+The CPU figure was measured per process: a sampler read each collection process's CPU time and the target it served, for 15 minutes, on an 8-vCPU 24ai host with 11 Database targets collecting. Almost all of a launch is start-up: about 1.1 of the 1.2 CPU-seconds go to starting the process, the plug-in and the driver, and the query adds 0.05 to 0.15. That is why the cost follows the number of launches, not the weight of the queries, and why batch collection ([2.11](#211-batch-collection-one-java-process-per-target-optional)) lowers it to 0.017 of a vCPU.
+
+| Target type | JVM launches per minute | Agent-host CPU, of a vCPU |
+|---|---|---|
+| Database | 13.6 | 0.28 |
+| Router | 3.8 | 0.08 |
+| InnoDB Cluster | 2.9 | 0.05, without MySQL Shell |
+| ClusterSet | 1.7 | 0.03, without MySQL Shell |
 
 Cluster and ClusterSet targets are lighter on the repository but each health collection also runs MySQL Shell ([2.2](#22-mysql-shell-for-cluster-and-clusterset-targets)), which is a further CPU burst on the agent host (about 4 to 5 CPU-seconds measured on 2026-11-10); an endpoint-list target with six members costs the same as one.
 
@@ -533,7 +542,7 @@ By default every collection starts its own short-lived Java process ([2.8](#28-s
 ```
 [*]                          # every MySQL target on this agent
 batch_collection = on
-batch_max_helpers = 60       # about 2.5 times the targets on this agent; see below
+batch_max_helpers = 30       # about 1.25 times the targets on this agent; see below
 
 [mysql-prod-01]              # one target only; overrides [*]
 batch_collection = off
@@ -551,9 +560,22 @@ A section name is the target's name as Enterprise Manager shows it.
 
 A value out of range uses the default. A change applies from the next collection. A running helper keeps its own idle time and lifetime. You do not need to restart the agent.
 
-**Sizing `batch_max_helpers`.** A target can need two helpers: one for its availability check, and some replication groups on a database target, and one for its other groups. That is because those collections receive a slightly different set of credential fields. Set `batch_max_helpers` to about **2.5 times the number of MySQL targets** on the agent. With fewer helpers than that, the targets without one collect as before, and part of the saving is lost (the table below).
+**Sizing `batch_max_helpers`.** A target uses one helper. Every MySQL target on the agent counts: Database, InnoDB Cluster, ClusterSet and Router. Set `batch_max_helpers` to about **1.25 times the number of MySQL targets** on the agent, and never below that number. The margin covers the moments when a target has two helpers: while a helper that reached `batch_max_lifetime` finishes and its successor has started, and during a password change. The default of 25 covers 20 targets. With fewer helpers than targets, the targets without one collect as before, each at the full cost in [2.8](#28-sizing-and-capacity).
 
-**What it changes.** Measured on a lab host (8 vCPU, a 13.5 agent) on 2026-11-10: the collection schedules of 24 MySQL InnoDB Cluster and ClusterSet targets were replayed through the plug-in's own launcher. Each collection's connection was refused, so the figures count Java process starts and their cost, not query work.
+**What it changes.** Measured on 2026-12-05 on a 24ai agent host (8 vCPU) with release 24.1.12.0.0, at the default collection schedules, with batch collection turned on for 1, then 5, then 10 Database targets for 35 minutes each:
+
+| | Off | On |
+|---|---|---|
+| Java process starts per minute, per Database target | 13.6 | 0.1 (a helper every 30 minutes and the license check every 15) |
+| Agent-host CPU per Database target | 0.28 of a vCPU | 0.017 of a vCPU |
+| CPU of every process the agent started, all plug-ins, with 10 of 11 Database targets batched | 4.6 vCPU | 1.9 vCPU |
+
+- The per-target cost was the same at 1, 5 and 10 batched targets, and the same for TLS and Kerberos targets as for plain ones: the helper logs in once per lifetime.
+- The 0.017 is the helper's own CPU (0.005 to 0.006 of a vCPU) plus the small launcher process that still starts for every collection and hands it to the helper (0.011).
+- No collection fell back to its own process.
+- The per-target figures leave out the license check, which always runs in its own process: four launches an hour, about 0.001 of a vCPU.
+
+**The effect of the cap** was measured on 2026-11-10 on a 13.5 agent host (8 vCPU), by replaying the collection schedules of 24 MySQL InnoDB Cluster and ClusterSet targets through the plug-in's own launcher. Each collection's connection was refused, so these figures count Java process starts and their cost, not query work. That build used two helpers per target, so the 24 targets needed 48.
 
 | | Off | On, `batch_max_helpers` 25 (default) | On, `batch_max_helpers` 60 |
 |---|---|---|---|
@@ -563,13 +585,13 @@ A value out of range uses the default. A change applies from the next collection
 | CPU per collection | 1.5 s | 1.2 s | 0.7 s |
 | Collections that ran in their own process | all | 41 % (cap reached) | none |
 
-With enough helpers, Java process starts fell by 85 percent and collection CPU by about half. With the default cap, these 24 targets (48 helpers) got only part of that. With a live database, each helper also reuses one connection instead of logging in for every query, which saves more than these figures show.
+With the default cap, about half of those 48 helpers could start, and 41 percent of collections ran in their own process. A cap below the number of helpers needed gives up the saving for the targets left out.
 
-**What it costs.** Memory. A helper is a resident Java process of about 85 MB, for as long as its target collects more often than `batch_idle_seconds`. Every MySQL target does: the availability check runs every minute. Plan agent memory for `batch_max_helpers` of them: about 2.1 GB at the default of 25. Each helper also holds one MySQL session open on its target between collections.
+**What it costs.** Memory. A helper is a resident Java process of 85 to 95 MB, for as long as its target collects more often than `batch_idle_seconds`. Every MySQL target does: the availability check runs every minute. Plan agent memory for `batch_max_helpers` of them: about 2.3 GB at the default of 25. Each helper also holds one MySQL session open on its target between collections.
 
-The 85 MB was measured on 2026-11-27 on a 24ai agent host with 47 GB of memory, with one helper serving a MySQL 8.0 Database target at the default collection schedules: 74 MB three minutes after the helper started, 80 MB at 11 minutes and 84 MB at 24 minutes, with no further growth in the Java heap. The helper starts with a 32 MB heap that can grow to 512 MB, so its size does not depend on how much memory the agent host has. A target whose collections return unusually large results can grow its helper beyond this figure.
+On 2026-12-05, ten helpers on a 24ai agent host with 47 GB of memory, each serving one Database target at the default collection schedules, were between 83 and 94 MB resident at the end of a 35-minute window. A single helper measured on 2026-11-27 was 74 MB three minutes after it started, 80 MB at 11 minutes and 84 MB at 24 minutes, with no further growth in the Java heap. The helper starts with a 32 MB heap that can grow to 512 MB, so its size does not depend on how much memory the agent host has. A target whose collections return unusually large results can grow its helper beyond this figure.
 
-**Sessions held on the monitored server.** A helper keeps one MySQL session open between collections, until the helper exits. A target with two helpers (see *Sizing `batch_max_helpers`* above) therefore has two held sessions from each agent that monitors it. The availability check does not use the held session: it logs in afresh every time, and that login is one more session for a moment.
+**Sessions held on the monitored server.** A helper keeps one MySQL session open between collections, until the helper exits. A target therefore has one held session from each agent that monitors it, and two for a short time while one helper replaces another (see *Sizing `batch_max_helpers`* above). The availability check does not use the held session: it logs in afresh every time, and that login is one more session for a moment.
 
 - The held sessions count against the server's `max_connections` and against the monitoring user's `MAX_USER_CONNECTIONS`.
 - They appear in the processlist with the command `Sleep`, and they are part of the connection counts the plug-in itself reports for the target (`ConnectionActivity`, `ThreadsActivity`).
