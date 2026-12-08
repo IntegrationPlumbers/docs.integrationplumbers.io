@@ -103,7 +103,7 @@ Certification as of this build:
 | MariaDB | | **Supported.** Create the monitoring account with the MariaDB grant set in [2.4](prerequisites.md#24-the-monitoring-user). MariaDB has diverged from MySQL's `performance_schema` and InnoDB status output, so a few metric groups are not collected or stay empty on MariaDB, see [4.4](targets-and-properties.md#44-autodiscovery) |
 | EM 24ai (24.1) | | **Certified**, including the UI |
 | EM 13.5 | | **Certified**, the MySQL Database, MySQL InnoDB Cluster and MySQL InnoDB ClusterSet target types with the same features as on 24ai; console pages checked as in the note below. Supported in GA and GA Update 1; not built for releases after that |
-| Enterprise Manager MCP Server (24ai RU12 and later) | | **Validated** 2026-09-30 on EM 24ai 24.1.0.12 with a pre-release build: the three target types, their metric groups, units and incidents project to an AI client. See [chapter 11](mcp-server.md#the-plug-in-and-the-enterprise-manager-mcp-server) |
+| Enterprise Manager MCP Server (24ai RU12 and later) | | **Validated** 2026-12-08 on EM 24ai Release Update 15 with release 24.1.12.0.0: the database, cluster and ClusterSet target types, their metric groups, units and incidents project to an AI client. A MySQL Router target is listed and its 7 metric groups return rows (checked 2026-12-04). First validated 2026-09-30 on 24.1.0.12 with a pre-release build. See [chapter 11](mcp-server.md#the-plug-in-and-the-enterprise-manager-mcp-server) |
 
 **Enterprise Manager platform.** This release is certified on Enterprise Manager 24ai (24.1), including its console pages, and on Enterprise Manager 13.5 as the note below describes. Enterprise Manager 24ai is the reference platform.
 
