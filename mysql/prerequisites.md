@@ -471,7 +471,7 @@ A bootstrap sets the backend to `metadata_cache`, and the cluster metadata holds
   DROP USER 'rest_hash_tmp'@'localhost';
   ```
 
-  The hash records how many rounds the server used, and MySQL Router reads that number correctly only when the server's `caching_sha2_password_digest_rounds` is between 5000, the default, and 9000. The server writes the number in hexadecimal and the Router reads it as decimal, so the Router refuses a hash made with 10000 rounds or more, and the REST user gets HTTP 401. Check the value on the server before you run the statements:
+  The hash records how many rounds the server used, and MySQL Router reads that number correctly only when the server's `caching_sha2_password_digest_rounds` is between 5000, the default, and 9000. The server writes the number in hexadecimal and the Router reads it as decimal, so the Router refuses a hash made with 10000 rounds or more, and the REST user gets HTTP 401. This is MySQL Bug #122120 (<https://bugs.mysql.com/122120>); the steps below apply until a MySQL Router release fixes it. Check the value on the server before you run the statements:
 
   ```sql
   SELECT @@caching_sha2_password_digest_rounds;
