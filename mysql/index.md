@@ -90,7 +90,7 @@ Certification as of this build:
 | MySQL 9.5 commercial (standalone) | Comprehensive | **Certified** (2026-10-24, MySQL 9.5.0-commercial: every metric group collecting with zero collection errors over seven days) |
 | MySQL 26.10 innovation | Comprehensive | **Certified** (2026-10-24, MySQL 26.10.0 Community: the same 51 metric groups as the 9.7 LTS reference target on the same OMS, zero collection errors) |
 | MySQL 9.6 / 26.7 innovation releases | | Expected to work; not yet certified |
-| InnoDB Cluster (Group Replication, 8.4) | | **Certified** (cluster target with member stats) |
+| InnoDB Cluster (Group Replication, 8.4 and 9.7) | Comprehensive | **Certified** on MySQL 8.4 (cluster target with member stats) and on MySQL 9.7 LTS (2026-12-11, MySQL 9.7.4: a three-member cluster monitored by member list and through MySQL Router 9.7.1, every metric group collecting with zero collection errors over 49 hours) |
 | InnoDB ClusterSet | Comprehensive | **Certified** on MySQL 8.4 (2026-10-25, MySQL 8.4.13: a primary cluster of three members and one replica cluster, DR Promotion Ready assessed by the MySQL Shell AdminAPI from the first collection, zero collection errors over the soak); validated on MySQL 9.5 commercial since 2026-07-29 |
 | MySQL Router 8.4 LTS and 9.x (REST API) | Comprehensive | **Certified** on Router 9.5.0 and Router 8.4.10 (2026-11-16, EM 24ai and EM 13.5: Router restart and loss-of-every-destination tests, then a 48-hour soak with zero collection errors) |
 | MySQL Router 8.0 | | **Not offered.** Router 8.0 is past its end of life; the Router target covers Router 8.4 LTS and 9.x |
