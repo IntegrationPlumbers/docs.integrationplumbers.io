@@ -26,3 +26,14 @@ self_merge:                     # author self-merges; everything else is Reviewe
   - "db2/**"
   - "_data/*_nav.yml"           # one per product; the sidebar for that section only
   - "README.md"
+
+# What a Reviewed PR needs. ip-dev-plugin's merge gate (scripts/merge-gate/merge_gate.sh, run by
+# a hook on `gh pr merge`) reads this block from the base branch. Every IntegrationPlumbers repo
+# is on the verdict rule from 14 Dec 2026 (Andre and Brayden's decision): no second engineer's
+# approval; instead a "Verdict: merge at <full head sha>" comment with the author's "Signed off:"
+# line, naming each risky file (workflows, this file, release scripts, credential handling).
+# To ask for a person's review on one PR, add the risk:elevated label: from ip-dev-plugin 1.25.0
+# the gate then also needs one approving review from a repo member other than the author.
+review:
+  approvals: 0                  # approving reviews from people other than the author
+  verdict: true                 # a signed-off merge verdict on the head commit
