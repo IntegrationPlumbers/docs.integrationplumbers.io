@@ -33,8 +33,8 @@ npm run preview
 
 Run these from `site/`:
 
-- `npm test` runs the unit tests for the converter, the post-build step, and the two checks (`node --test`).
-- `npm run check` runs against a finished build (`site/dist`). `check-links.mjs` verifies every internal link and anchor. `check-parity.mjs` verifies every URL the previous site served still exists.
+- `npm test` runs the unit tests for the converter, the post-build step, and the three checks (`node --test`).
+- `npm run check` runs against a finished build (`site/dist`). `check-links.mjs` verifies every internal link and anchor. `check-parity.mjs` verifies every URL the previous site served still exists. `check-sitemap.mjs` verifies that every sitemap address is the canonical address of the page it opens.
 
 The converter stops with a `convert:` error when the source tree is inconsistent:
 
