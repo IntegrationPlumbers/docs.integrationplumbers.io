@@ -269,6 +269,12 @@ export async function convert(srcRoot, siteRoot) {
       'template: splash',
       'editUrl: false',
       'tableOfContents: false',
+      // The default canonical is /index.html; the home page's address is /.
+      'head:',
+      ...[
+        ['link', 'rel: canonical', 'href'],
+        ['meta', 'property: og:url', 'content'],
+      ].flatMap(([tag, key, attr]) => [`  - tag: ${tag}`, '    attrs:', `      ${key}`, `      ${attr}: https://docs.integrationplumbers.io/`]),
       '---',
       '',
       "import ProductGrid from '../../components/ProductGrid.astro';",
